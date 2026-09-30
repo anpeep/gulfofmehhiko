@@ -59,39 +59,41 @@ Gulf of Mexico features a granular four-tier declaration matrix:
 Writing an esoteric language interpreter in C requires a robust, modular layout. We are organizing the project with clean separation of concerns:
 
 ```text
-gulfofmexico/                # Binary name contains "GulfOfMexico" (satisfies ownership rules)
-├── .gitignore               # Ignores build/ and binaries
-├── .clang-format            # Code formatting rules
-├── LICENSE                  # Open-source license
-├── README.md                # Project documentation and specifications
-├── Makefile                 # Build automation script (-Iinclude, -lm, debug targets)
-├── include/                 # Public header files using opaque structs
-│   ├── exitcodes.h          # OK, USAGE, SYNTAX_ERROR, RUNTIME_ERROR, IO_ERROR
+gulfofmexico/                # Binary name contains "GulfOfMexico" (Ownership compliance)
+├── .gitignore               
+├── .clang-format            
+├── LICENSE                  
+├── README.md                
+├── Makefile                 
+├── include/                 
+│   ├── common.h             # Common types, macros, and configuration flags
+│   ├── exitcodes.h          # Error status codes (OK, USAGE, SYNTAX_ERROR, etc.)
 │   ├── options.h            # Command-line options parsing
-│   ├── diag.h               # Error types and reporting to stderr
-│   ├── source.h             # File loading and ===== splitting
-│   ├── token.h              # Token definitions
-│   ├── lexer.h              # Lexical analysis
-│   ├── ast.h                # Abstract Syntax Tree nodes
-│   ├── parser.h             # Recursive descent and Pratt parsing
-│   ├── value.h              # Tagged union Value type (reference-counted)
+│   ├── diag.h               # Diagnostic reporting to stderr with line numbers
+│   ├── memory.h             # Safe allocation macros and reference-counting hooks
+│   ├── source.h             # File loading and ===== splitting utility
+│   ├── token.h              # Token definitions and types
+│   ├── lexer.h              # Hand-written character scanner
+│   ├── ast.h                # AST node definitions
+│   ├── parser.h             # Pratt parser & recursive descent statement parser
+│   ├── value.h              # Primitive tagged union values
+│   ├── object.h             # Heap-allocated objects (strings, arrays, functions)
+│   ├── symbol.h             # NEW: Flat symbol table & identifier hashing (inspired by write-a-C-interpreter)
 │   ├── garray.h             # Arrays starting at -1 with float indexing
 │   ├── numnames.h           # Number names mapping (zero to twenty, etc.)
 │   ├── env.h                # Variables, overloading, lifetimes, and history
 │   ├── eval.h               # Expression and statement evaluation
 │   ├── equality.h           # Multi-level equality operators (= to ====)
 │   ├── interp.h             # Interpretation orchestration
-│   ├── scheduler.h          # Async statement-stepping scheduler
+│   ├── scheduler.h          # Async statement-stepping task scheduler
 │   ├── builtins.h           # Core built-in functions
 │   ├── module.h             # File-to-file export/import handling
-│   ├── persist.h            # Global state storage (e.g., $XDG_DATA_HOME)
-│   └── util.h               # xmalloc, dynamic vectors, and UTF-8 helpers
-├── src/                     # Implementation files (.c) corresponding to headers, plus main.c
-├── examples/                # Sample files (hello.gom, arrays.gom, reverse.gom, etc.)
-├── tests/
-│   ├── run_tests.sh         # Test runner comparing cases/*.gom against .expected outputs
-│   └── cases/               # Test cases
-└── build/                   # Compiled objects (*.o) and binaries (ignored by git)
+│   ├── persist.h            # Global state storage ($XDG_DATA_HOME)
+│   └── util.h               # UTF-8 decoding helpers and dynamic arrays
+├── src/                     # C implementation files mirroring include/ headers + main.c
+├── examples/                # Sample .gom scripts (hello.gom, arrays.gom, etc.)
+├── tests/                   # Automated regression test runner and case files
+└── build/                   # Compiled outputs and object files (*.o)
 ```
 
 ## Implementation Strategy in C
