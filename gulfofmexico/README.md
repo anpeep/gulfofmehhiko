@@ -59,25 +59,39 @@ Gulf of Mexico features a granular four-tier declaration matrix:
 Writing an esoteric language interpreter in C requires a robust, modular layout. We are organizing the project with clean separation of concerns:
 
 ```text
-gulf-of-mexico-c/
-├── .gitignore
-├── .clang-format
-├── LICENSE
-├── README.md
-├── Makefile
-├── include/
-│   ├── lexer.h          # Tokenizes symbols, handles multi-character operators (===, etc.)
-│   ├── parser.h         # Builds AST respecting 3-space indents and emotion markers (!)
-│   ├── evaluator.h      # Executes statements and handles weird semantics (arrays at -1)
-│   └── memory.h         # Manages lifetimes, variable overloading, and global state
-├── src/
-│   ├── main.c           # Entry point and file runner
-│   ├── lexer.c          # Lexical analysis implementation
-│   ├── parser.c         # Parsing logic
-│   ├── evaluator.c      # Tree-walk evaluation engine
-│   └── memory.c         # Variable storage, overloading, and scope handling
-└── tests/
-    └── run_tests.sh     # Integration tests verifying correct satire execution
+gulfofmexico/                # Binary name contains "GulfOfMexico" (satisfies ownership rules)
+├── .gitignore               # Ignores build/ and binaries
+├── .clang-format            # Code formatting rules
+├── LICENSE                  # Open-source license
+├── README.md                # Project documentation and specifications
+├── Makefile                 # Build automation script (-Iinclude, -lm, debug targets)
+├── include/                 # Public header files using opaque structs
+│   ├── exitcodes.h          # OK, USAGE, SYNTAX_ERROR, RUNTIME_ERROR, IO_ERROR
+│   ├── options.h            # Command-line options parsing
+│   ├── diag.h               # Error types and reporting to stderr
+│   ├── source.h             # File loading and ===== splitting
+│   ├── token.h              # Token definitions
+│   ├── lexer.h              # Lexical analysis
+│   ├── ast.h                # Abstract Syntax Tree nodes
+│   ├── parser.h             # Recursive descent and Pratt parsing
+│   ├── value.h              # Tagged union Value type (reference-counted)
+│   ├── garray.h             # Arrays starting at -1 with float indexing
+│   ├── numnames.h           # Number names mapping (zero to twenty, etc.)
+│   ├── env.h                # Variables, overloading, lifetimes, and history
+│   ├── eval.h               # Expression and statement evaluation
+│   ├── equality.h           # Multi-level equality operators (= to ====)
+│   ├── interp.h             # Interpretation orchestration
+│   ├── scheduler.h          # Async statement-stepping scheduler
+│   ├── builtins.h           # Core built-in functions
+│   ├── module.h             # File-to-file export/import handling
+│   ├── persist.h            # Global state storage (e.g., $XDG_DATA_HOME)
+│   └── util.h               # xmalloc, dynamic vectors, and UTF-8 helpers
+├── src/                     # Implementation files (.c) corresponding to headers, plus main.c
+├── examples/                # Sample files (hello.gom, arrays.gom, reverse.gom, etc.)
+├── tests/
+│   ├── run_tests.sh         # Test runner comparing cases/*.gom against .expected outputs
+│   └── cases/               # Test cases
+└── build/                   # Compiled objects (*.o) and binaries (ignored by git)
 ```
 
 ## Implementation Strategy in C
