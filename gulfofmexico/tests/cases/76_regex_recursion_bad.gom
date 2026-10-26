@@ -1,0 +1,2 @@
+const const x: RegExp<\((?:[^()]++|(?R))*\)> = "(a(b)"!
+print("not reached")!

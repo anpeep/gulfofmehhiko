@@ -1,0 +1,21 @@
+// Lots of garbage: the collector has to free it, and must not free anything still in use.
+function fib(n) => {
+   if (n < 2) {
+      return n!
+   }
+   return fib(n - 1) + fib(n - 2)!
+}
+print(fib(18))!
+
+const var keep = [1, 2, 3]!
+function churn(n) => {
+   const const junk = "x" + n!
+   if (n > 0) {
+      keep.push(n)!
+      return churn(n - 1)!
+   }
+   return keep.length!
+}
+print(churn(300))!
+print(keep[-1])!
+print(keep[300])!

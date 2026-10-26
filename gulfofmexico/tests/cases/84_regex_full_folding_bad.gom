@@ -1,0 +1,2 @@
+const const x: RegExp<(?i)ß> = "SS"!
+print("not reached")!

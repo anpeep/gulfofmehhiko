@@ -1,0 +1,11 @@
+// Recursion and subroutine calls: (?R), (?1), (?-1), (?+1), (?&name), (?P>name).
+const const parens: RegExp<\((?:[^()]++|(?R))*\)> = "(a(b)(c(d)))"!
+const const palindrome: RegExp<(?:(.)(?R)\1|.?)> = "abcba"!
+const const sum: RegExp<^(?<expr>(?<term>\d+|\((?&expr)\))(?:[+*](?&term))*)$> = "1+(2*3)+4"!
+const const nested: RegExp<(a(?1)?b)> = "aaabbb"!
+const const calls: RegExp<(a)(?1)(?-1)(?+1)(b)> = "aaabb"!
+const const forward: RegExp<(?1)(a)> = "aa"!
+const const named: RegExp<(?P<w>a|b)(?P>w)\g<w>> = "aba"!
+const const reverted: RegExp<(\w)(?1)\1> = "aba"!
+print(parens, palindrome, sum)!
+print(nested, calls, forward, named, reverted)!

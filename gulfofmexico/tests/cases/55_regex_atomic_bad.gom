@@ -1,0 +1,2 @@
+const const a: RegExp<(?>a+)a> = "aaa"!
+print("not reached")!

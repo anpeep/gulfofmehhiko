@@ -1,0 +1,19 @@
+const const name = "Luke"!
+const var chars = "Luke"!
+var const flag = 5!
+var var score = 1!
+
+chars.pop()!
+chars.pop()!
+print(chars)!
+chars.push("e")!
+print(chars)!
+
+flag = 6!
+print(flag)!
+score = 10!
+score++!
+score += 4!
+print(score)!
+print(previous score)!
+print(current score)!

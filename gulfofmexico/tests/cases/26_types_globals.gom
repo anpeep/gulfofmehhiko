@@ -1,0 +1,16 @@
+String == Char[]?
+Int == Digit[]?
+String == Digit[]?
+const var age: Int = 28!
+const var age2: Int9 = 28!
+print(age + age2)!
+const const g_fScore = 4.5!
+function setg() => {
+   const const g_inner = 7!
+}
+setg()!
+print(g_inner)!
+const const sName = "Lu"!
+const const bHappy = true!
+print(sName)!
+print(bHappy)!

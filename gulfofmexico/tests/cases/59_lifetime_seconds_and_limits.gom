@@ -1,0 +1,14 @@
+// Lifetimes in seconds, huge lifetimes, and scientific notation.
+const const gone<0s> = "expired at once"!
+const const stays<1h> = "an hour is long"!
+const const forever<1e30> = "practically for ever"!
+const const huge<1e300s> = "huge seconds"!
+print(gone)!
+print(stays)!
+print(forever)!
+print(huge)!
+print(1e-5, 2.5e+3, 1E-2 * 100, 3e2)!
+print(10 ^ 400, -(10 ^ 400))!
+print(0 ^ 0, 5 % 0, -0)!
+const var list = [1, 2, 3]!
+print(list[1e300], list[-1e300], "abc"[1e300])!

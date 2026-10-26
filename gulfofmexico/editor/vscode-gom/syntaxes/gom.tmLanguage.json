@@ -1,0 +1,130 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Gulf of Mexico",
+  "scopeName": "source.gom",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#rich-text" },
+    { "include": "#dbx" },
+    { "include": "#string-many-quotes" },
+    { "include": "#string" },
+    { "include": "#terminator" },
+    { "include": "#lifetime" },
+    { "include": "#declaration" },
+    { "include": "#function-definition" },
+    { "include": "#keyword" },
+    { "include": "#constant" },
+    { "include": "#type" },
+    { "include": "#number" },
+    { "include": "#call" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.gom",
+      "match": "//.*$"
+    },
+    "interpolation": {
+      "name": "meta.embedded.interpolation.gom",
+      "match": "[$£¥€₹₩₽]\\{[^}]*\\}|\\{[^}]*\\}[$£¥€₹₩₽]"
+    },
+    "string-many-quotes": {
+      "name": "string.quoted.multi.gom",
+      "begin": "(\"{3,}|'{3,})",
+      "end": "\\1",
+      "patterns": [{ "include": "#interpolation" }]
+    },
+    "string": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.gom",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#interpolation" }]
+        },
+        {
+          "name": "string.quoted.single.gom",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [{ "include": "#interpolation" }]
+        }
+      ]
+    },
+    "terminator": {
+      "patterns": [
+        { "name": "keyword.operator.priority.gom", "match": "!+" },
+        { "name": "keyword.operator.debug.gom", "match": "\\?+" },
+        { "name": "keyword.operator.priority.negative.gom", "match": "¡+" }
+      ]
+    },
+    "lifetime": {
+      "name": "storage.modifier.lifetime.gom",
+      "match": "(?<=\\w)<(?:-?\\d+(?:\\.\\d+)?[a-z]*|Infinity)>"
+    },
+    "declaration": {
+      "match": "\\b(const|var)(\\s+)(const|var)(?:(\\s+)(const))?\\b",
+      "captures": {
+        "1": { "name": "storage.type.gom" },
+        "3": { "name": "storage.type.gom" },
+        "5": { "name": "storage.type.gom" }
+      }
+    },
+    "function-definition": {
+      "match": "\\b(async\\s+)?(?=[fnuctio])(f?u?n?c?t?i?o?n?)\\b\\s+([^\\s(=]+)(?=\\s*\\()",
+      "captures": {
+        "1": { "name": "storage.modifier.async.gom" },
+        "2": { "name": "storage.type.function.gom" },
+        "3": { "name": "entity.name.function.gom" }
+      }
+    },
+    "keyword": {
+      "name": "keyword.control.gom",
+      "match": "\\b(if|else|when|return|reverse|delete|export|import|new|class|className|previous|current|next|await)\\b"
+    },
+    "constant": {
+      "name": "constant.language.gom",
+      "match": "\\b(true|false|maybe|undefined|True|False)\\b"
+    },
+    "type": {
+      "name": "support.type.gom",
+      "match": "\\b(Int\\d*|String|Char|Digit|Float|Reg(?:ular)?[eE]x(?:p(?:ression)?)?)\\b(?=\\s*[<\\[=])"
+    },
+    "number": {
+      "name": "constant.numeric.gom",
+      "match": "\\b\\d+(?:\\.\\d+)?\\b"
+    },
+    "call": {
+      "name": "entity.name.function.call.gom",
+      "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()"
+    },
+    "operator": {
+      "name": "keyword.operator.gom",
+      "match": "====|===|==|=>|\\+\\+|--|[-+*/^%<>]=?|=|;"
+    },
+    "rich-text": {
+      "name": "markup.bold.gom",
+      "match": "<[bi]>[^\\s<]+</[bi]>"
+    },
+    "dbx": {
+      "begin": "(?:(?<=[=(,:\\[])|(?<=return)|^)\\s*(<)([A-Za-z][\\w-]*)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.gom" },
+        "2": { "name": "entity.name.tag.gom" }
+      },
+      "end": "(</)([A-Za-z][\\w-]*)(>)|(/>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.gom" },
+        "2": { "name": "entity.name.tag.gom" },
+        "3": { "name": "punctuation.definition.tag.gom" },
+        "4": { "name": "punctuation.definition.tag.gom" }
+      },
+      "patterns": [
+        { "match": "[A-Za-z][\\w-]*(?==)", "name": "entity.other.attribute-name.gom" },
+        { "include": "#string" },
+        { "name": "meta.embedded.expression.gom", "begin": "\\{", "end": "\\}", "patterns": [{ "include": "$self" }] },
+        { "match": ">", "name": "punctuation.definition.tag.gom" },
+        { "begin": "(</?)([A-Za-z][\\w-]*)", "end": "/?>", "beginCaptures": { "1": { "name": "punctuation.definition.tag.gom" }, "2": { "name": "entity.name.tag.gom" } }, "patterns": [{ "include": "#string" }, { "match": "[A-Za-z][\\w-]*(?==)", "name": "entity.other.attribute-name.gom" }] }
+      ]
+    }
+  }
+}

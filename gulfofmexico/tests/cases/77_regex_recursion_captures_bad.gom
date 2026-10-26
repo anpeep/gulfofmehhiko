@@ -1,0 +1,2 @@
+const const x: RegExp<(\w)(?1)\1> = "abb"!
+print("not reached")!

@@ -1,0 +1,28 @@
+const const name = "Luke"!
+const const score = 7!
+const const player = { name: "Lu", level: 3 }!
+
+funct Greeting() => {
+   return <div htmlClassName="greeting" id={name}>Hello {name}, you have {score + 1} points</div>
+}
+funct Item(label) => {
+   return <li title={label}>{label}</li>
+}
+funct List() => {
+   return <ul>{Item("one")}{Item("two")}</ul>
+}
+funct Form() => {
+   return (
+      <label for="name">Name: {player.name}</label>
+      <input id="name" value={player.level} />
+   )
+}
+funct Compare() => {
+   return <p data-big={score > 5}>{score > 5}</p>
+}
+print(Greeting())!
+print(List())!
+print(Form())!
+print(Compare())!
+print(<span>{"a" + "b"} and {{ k: 1 }.k}</span>)!
+print(<b>name</b>)!

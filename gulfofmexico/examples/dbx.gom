@@ -1,0 +1,22 @@
+// DBX (HTML in the language) and rich-text identifiers.
+funct App() => {
+   return <div>Hello world!</div>
+}
+funct App2() => {
+   return <div htmlClassName="greeting">Hello <b>there</b> it's me</div>
+}
+funct App3() => {
+   return (
+      <label for="name">Name</label>
+      <input id="name" />
+   )
+}
+print(App())!
+print(App2())!
+print(App3())!
+const const <b>name</b> = "Lu"!
+const const <i>name</i> = "Luke"!
+print(<b>name</b>)!
+print(<i>name</i>)!
+const const name = "plain"!
+print(name)!

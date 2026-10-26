@@ -1,0 +1,3 @@
+var var code: RegExp<[A-Z][0-9]+> = "A1"!
+code = "oops"!
+print("not reached")!

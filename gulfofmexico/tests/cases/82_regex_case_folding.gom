@@ -1,0 +1,15 @@
+// (?i) follows Unicode case folding: digraphs, the Kelvin sign, long s, final sigma, Georgian,
+// Cherokee and Deseret letters, not just ASCII or Latin-1.
+const const digraph: RegExp<(?i)ǆ> = "ǅ"!
+const const digraph2: RegExp<(?i)ǆ> = "Ǆ"!
+const const kelvin: RegExp<(?i)k> = "K"!
+const const longs: RegExp<(?i)s> = "ſ"!
+const const sigma: RegExp<(?i)ς> = "Σ"!
+const const sharp: RegExp<(?i)ẞ> = "ß"!
+const const georgian: RegExp<(?i)ა> = "Ა"!
+const const cherokee: RegExp<(?i)Ꭰ> = "ꭰ"!
+const const deseret: RegExp<(?i)𐐨> = "𐐀"!
+const const inclass: RegExp<(?i)[ǆ]> = "Ǆ"!
+const const backref: RegExp<(?i)(ǆ)\1> = "ǆǄ"!
+print(digraph, digraph2, kelvin, longs, sigma, sharp)!
+print(georgian, cherokee, deseret, inclass, backref)!

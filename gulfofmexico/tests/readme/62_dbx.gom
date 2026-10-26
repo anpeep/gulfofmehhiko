@@ -1,0 +1,4 @@
+funct App() => {
+   // This is not ok
+   return <div class="greeting">Hello world!</div>
+}

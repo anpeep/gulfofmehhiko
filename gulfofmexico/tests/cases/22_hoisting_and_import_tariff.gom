@@ -1,0 +1,6 @@
+======= lib.gom =======
+function double(n) => n * 2!
+export double to "main.gom"!
+======= main.gom =======
+import double!
+print(double(21))!

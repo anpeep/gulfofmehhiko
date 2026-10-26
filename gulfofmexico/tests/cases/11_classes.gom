@@ -1,0 +1,13 @@
+class Player {
+   const var health = 10!
+   function hit(n) => {
+      health -= n!
+      return health!
+   }
+}
+const var p = new Player()!
+print(p.health)!
+print(p.hit(3))!
+print(p.health)!
+const var q = new Player()!
+print("unreachable")!

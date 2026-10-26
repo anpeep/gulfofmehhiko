@@ -1,0 +1,9 @@
+const const a = "'Lu'"!
+const const b = 'ex "quote"'!
+const const c = ''!
+const const d = """He said "hi" to me"""!
+print(a)!
+print(b)!
+print(c + "|")!
+print(d)!
+print(Hello)!

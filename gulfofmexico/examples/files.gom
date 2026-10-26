@@ -1,0 +1,8 @@
+// Several "files" in one program, separated by lines of =====.
+======= math.gom =======
+function square(n) => n * n!
+export square to "main.gom"!
+
+======= main.gom =======
+import square!
+print(square(12))!

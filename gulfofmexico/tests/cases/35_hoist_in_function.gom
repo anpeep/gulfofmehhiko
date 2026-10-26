@@ -1,0 +1,6 @@
+function h() => {
+   print(v)!
+   const const v<-1> = 5!
+   return 1!
+}
+h()!

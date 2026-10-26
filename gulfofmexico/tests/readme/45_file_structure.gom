@@ -1,0 +1,4 @@
+======= add.gom =======
+function add(a, b) => {
+   return a + b!
+}

@@ -1,0 +1,5 @@
+print("before")!
+delete class!
+class Foo {
+}
+print("not reached")!

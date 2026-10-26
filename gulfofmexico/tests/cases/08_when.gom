@@ -1,0 +1,13 @@
+const var health = 10!
+when (health = 0) {
+   print("Game over")!
+}
+health--!
+print(health)!
+var var x = 3!
+when (x > 5) {
+   print("big")!
+}
+x = 4!
+x = 8!
+x = 2!

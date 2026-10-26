@@ -1,0 +1,2 @@
+const const player = { name: "Lu" }!
+print("Hello {player$name}!")!

@@ -1,0 +1,16 @@
+print(true)!
+print(false)!
+print(;true)!
+print(maybe)!
+if (true) {
+   print("yes")!
+} else {
+   print("no")!
+}
+if (;true) {
+   print("yes")!
+} else if (true) {
+   print("elseif")!
+} else {
+   print("no")!
+}

@@ -1,0 +1,8 @@
+// Conditionals: (?(1)yes|no), (?(name)yes|no), (?(?=lookahead)yes|no)
+const const brackets: RegExp<(\()?\d+(?(1)\))> = "(42)"!
+const const plain: RegExp<(\()?\d+(?(1)\))> = "42"!
+const const named: RegExp<(?<sign>-)?\d+(?(sign) minus| plus)> = "-5 minus"!
+const const look: RegExp<(?(?=a)ab|cd)> = "cd"!
+const const optional: RegExp<(a)?(?(1)b)c> = "abc"!
+const const either: RegExp<(?:(a)|b)(?(1)x|y)> = "by"!
+print(brackets, plain, named, look, optional, either)!

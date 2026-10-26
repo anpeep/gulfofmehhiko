@@ -1,0 +1,52 @@
+// A tour of the supported features.
+
+// Declarations: const/var for re-assigning, const/var for editing.
+const var scores = [3, 2, 5]!
+print(scores[-1])!          // arrays start at -1
+scores[0.5] = 4!            // floating point indexes
+print(scores)!
+
+// Overloading: more '!' wins, then the most recent declaration.
+const const mood = "calm"!
+const const mood = "excited"!!!
+const const mood = "tired"!
+print(mood)!
+
+// Whitespace decides precedence.
+print(1 + 2*3)!
+print(1+2 * 3)!
+
+// Numbers can be variables, and numbers can be words.
+const const 5 = 4!
+print(2 + 2 === 5)!
+print(one + two)!
+
+// Four kinds of equality.
+const const pi = 3.14!
+print(3 = 3.14)!
+print(3.14 ==== pi)!
+
+// Lifetimes (in statements) and hoisting.
+const const temp<1> = "gone soon"!
+print(temp)!
+print(temp)!
+
+// Functions: any abbreviation of the word will do.
+fn double(n) => n * 2!
+print(double(21))!
+
+// Watching a variable.
+const var health = 3!
+when (health = 0) {
+   print("Game over")!
+}
+health--!
+health--!
+health--!
+
+// Only one instance, ever.
+class Player {
+   const var level = 1!
+}
+const var p = new Player()!
+print(p)!

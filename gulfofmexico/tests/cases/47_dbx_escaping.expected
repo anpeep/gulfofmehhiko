@@ -1,0 +1,7 @@
+<p>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;q&quot;</p>
+<p title="&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;q&quot;">x</p>
+<p><em>bold</em> and <li title="a&lt;b">a&lt;b</li></p>
+<p>&lt;i&gt;plain&lt;/i&gt;</p>
+<ul><li title="one">one</li><li title="two &amp; three">two &amp; three</li></ul>
+<p>true 2</p>
+<p title="&lt;em&gt;bold&lt;/em&gt;">x</p>

@@ -1,0 +1,2 @@
+const const x: RegExp<(?i)abc> = "abd"!
+print("not reached")!

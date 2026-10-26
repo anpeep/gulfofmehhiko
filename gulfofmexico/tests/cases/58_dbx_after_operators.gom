@@ -1,0 +1,14 @@
+const const a = <p>x</p>!
+const const b = <p>x</p>!
+print(a == b)!
+print(a === <p>y</p>)!
+print("x" + <i>y</i> + "z")!
+const var list = [<li>1</li>, <li>2</li>]!
+print(list.length)!
+print(1 < 2)!
+const const lt = 3 <4!
+print(lt)!
+if (1 < 2) {
+   <p>statement</p>
+}
+print(<p>after</p> == <p>after</p>)!
