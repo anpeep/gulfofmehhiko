@@ -1,166 +1,256 @@
-
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
-fn main() {
-    loop {
-        print!("shell> ");
-        io::stdout().flush().unwrap();
+use rustyline::completion::{Completer, FilenameCompleter, Pair};
+use rustyline::error::ReadlineError;
+use rustyline::highlight::Highlighter;
+use rustyline::hint::Hinter;
+use rustyline::validate::Validator;
+use rustyline::{Editor, Helper};
 
-        let mut input = String::new();
+#[derive(Debug, Clone)]
+struct Token {
+    value: String,
+    quoted: bool,
+}
 
-        match io::stdin().read_line(&mut input) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(error) => {
-                eprintln!("Error reading input: {error}");
-                continue;
+#[derive(Debug)]
+struct ParsedCommand {
+    args: Vec<String>,
+    stdout: Option<String>,
+    stderr: Option<String>,
+    append_stdout: bool,
+    append_stderr: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum ShellAction {
+    Continue,
+    Exit(i32),
+}
+
+fn tokenize(line: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut current_value = String::new();
+    let mut current_quoted = false;
+    let mut token_has_content = false;
+    
+    let mut chars = line.chars().peekable();
+    let mut in_single = false;
+    let mut in_double = false;
+
+    while let Some(&c) = chars.peek() {
+        if c == '\\' && !in_single {
+            chars.next();
+            if let Some(&next_c) = chars.peek() {
+                current_value.push(next_c);
+                chars.next();
+                token_has_content = true;
+                current_quoted = true;
+            } else {
+                return Err("Dangling escape character".to_string());
             }
-        }
-
-        let input = input.trim();
-
-        if input.is_empty() {
             continue;
         }
 
-        let mut parts = input.split_whitespace();
-        let command = parts.next().unwrap_or("");
-        let arguments: Vec<&str> = parts.collect();
-
-        match command {
-            "cd" => {
-                let path = arguments.first().copied().unwrap_or("~");
-                let expanded = expand_path(path);
-                cd(&expanded);
-            }
-            "ls" => ls(),
-            "exit" => break,
-            _ => run_external(command, &arguments),
+        if c == '\'' && !in_double {
+            in_single = !in_single;
+            chars.next();
+            current_quoted = true;
+            token_has_content = true;
+            continue;
         }
-    }
-}
 
-fn cd(path: &str) {
-    if let Err(error) = env::set_current_dir(path) {
-        eprintln!("cd: {error}");
-    }
-}
+        if c == '"' && !in_single {
+            in_double = !in_double;
+            chars.next();
+            current_quoted = true;
+            token_has_content = true;
+            continue;
+        }
 
-fn ls() {
-    match fs::read_dir(".") {
-        Ok(entries) => {
-            for entry in entries {
-                match entry {
-                    Ok(entry) => {
-                        println!("{}", entry.file_name().to_string_lossy());
+        if !in_single && !in_double {
+            if c.is_whitespace() {
+                if token_has_content || !current_value.is_empty() {
+                    tokens.push(Token {
+                        value: current_value,
+                        quoted: current_quoted,
+                    });
+                    current_value = String::new();
+                    current_quoted = false;
+                    token_has_content = false;
+                }
+                chars.next();
+                continue;
+            }
+
+            if c == '>' {
+                if token_has_content || !current_value.is_empty() {
+                    tokens.push(Token {
+                        value: current_value,
+                        quoted: current_quoted,
+                    });
+                    current_value = String::new();
+                    current_quoted = false;
+                    token_has_content = false;
+                }
+                let mut op = String::from(">");
+                chars.next();
+                if let Some(&next_c) = chars.peek() {
+                    if next_c == '>' {
+                        op.push('>');
+                        chars.next();
                     }
-                    Err(error) => eprintln!("ls: {error}"),
+                }
+                tokens.push(Token {
+                    value: op,
+                    quoted: false,
+                });
+                continue;
+            } else if (c == '1' || c == '2') && !token_has_content && current_value.is_empty() {
+                let digit = c;
+                chars.next();
+                if let Some(&next_c) = chars.peek() {
+                    if next_c == '>' {
+                        let mut op = String::new();
+                        op.push(digit);
+                        op.push('>');
+                        chars.next();
+                        if let Some(&next_next) = chars.peek() {
+                            if next_next == '>' {
+                                op.push('>');
+                                chars.next();
+                            }
+                        }
+                        tokens.push(Token {
+                            value: op,
+                            quoted: false,
+                        });
+                        continue;
+                    } else {
+                        current_value.push(digit);
+                        token_has_content = true;
+                        continue;
+                    }
+                } else {
+                    current_value.push(digit);
+                    token_has_content = true;
+                    continue;
                 }
             }
         }
-        Err(error) => eprintln!("ls: {error}"),
+
+        current_value.push(c);
+        chars.next();
+        token_has_content = true;
     }
+
+    if in_single || in_double {
+        return Err("Unterminated quote".to_string());
+    }
+
+    if token_has_content || !current_value.is_empty() {
+        tokens.push(Token {
+            value: current_value,
+            quoted: current_quoted,
+        });
+    }
+
+    Ok(tokens)
 }
 
-fn expand_path(argument: &str) -> String {
-    if argument == "." {
-        return env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .to_string_lossy()
-            .into_owned();
-    }
-
-    if argument == "~" {
-        return env::var("HOME").unwrap_or_else(|_| "~".to_string());
-    }
-
-    if let Some(rest) = argument.strip_prefix("~/") {
+fn expand_tilde(token: &str) -> String {
+    if token == "~" || token.starts_with("~/") {
         if let Ok(home) = env::var("HOME") {
-            return format!("{home}/{rest}");
+            return token.replacen('~', &home, 1);
         }
     }
-
-    argument.to_string()
+    token.to_string()
 }
 
-fn wildcard_matches(pattern: &str, text: &str) -> bool {
-    let pattern = pattern.as_bytes();
-    let text = text.as_bytes();
+fn expand_dot(token: &str) -> String {
+    if token == "." {
+        return env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| ".".to_string());
+    } else if token.starts_with("./") {
+        if let Ok(cwd) = env::current_dir() {
+            let stripped = &token[2..];
+            return cwd.join(stripped).to_string_lossy().to_string();
+        }
+    }
+    token.to_string()
+}
 
-    let (mut p, mut t) = (0, 0);
-    let (mut star, mut retry) = (None, 0);
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p_chars: Vec<char> = pattern.chars().collect();
+    let t_chars: Vec<char> = text.chars().collect();
+    let mut p_idx = 0;
+    let mut t_idx = 0;
+    let mut star_idx = None;
+    let mut match_idx = 0;
 
-    while t < text.len() {
-        if p < pattern.len() && pattern[p] == text[t] {
-            p += 1;
-            t += 1;
-        } else if p < pattern.len() && pattern[p] == b'*' {
-            star = Some(p);
-            p += 1;
-            retry = t;
-        } else if let Some(star_pos) = star {
-            p = star_pos + 1;
-            retry += 1;
-            t = retry;
+    while t_idx < t_chars.len() {
+        if p_idx < p_chars.len() && (p_chars[p_idx] == '?' || p_chars[p_idx] == t_chars[t_idx]) {
+            p_idx += 1;
+            t_idx += 1;
+        } else if p_idx < p_chars.len() && p_chars[p_idx] == '*' {
+            star_idx = Some(p_idx);
+            match_idx = t_idx;
+            p_idx += 1;
+        } else if let Some(s_idx) = star_idx {
+            p_idx = s_idx + 1;
+            match_idx += 1;
+            t_idx = match_idx;
         } else {
             return false;
         }
     }
 
-    while p < pattern.len() && pattern[p] == b'*' {
-        p += 1;
+    while p_idx < p_chars.len() && p_chars[p_idx] == '*' {
+        p_idx += 1;
     }
 
-    p == pattern.len()
+    p_idx == p_chars.len()
 }
 
-fn expand_argument(argument: &str) -> Vec<String> {
-    let expanded = expand_path(argument);
+fn expand_wildcards(token: &str) -> Vec<String> {
+    let expanded = expand_dot(&expand_tilde(token));
 
-    if !expanded.contains('*') {
+    if !expanded.contains('*') && !expanded.contains('?') {
         return vec![expanded];
     }
 
     let path = Path::new(&expanded);
-    let parent = path.parent().unwrap_or(Path::new("."));
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let pattern = path.file_name().and_then(|s| s.to_str()).unwrap_or("*");
 
-    let parent = if parent.as_os_str().is_empty() {
+    let search_dir = if parent.as_os_str().is_empty() {
         Path::new(".")
     } else {
         parent
     };
 
-    let Some(pattern) = path.file_name().and_then(|name| name.to_str()) else {
-        return vec![expanded];
-    };
-
     let mut matches = Vec::new();
+    if let Ok(entries) = fs::read_dir(search_dir) {
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string() {
+                if name.starts_with('.') && !pattern.starts_with('.') {
+                    continue;
+                }
 
-    match fs::read_dir(parent) {
-        Ok(entries) => {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-
-                if wildcard_matches(pattern, &name) {
-                    let full_path = if parent == Path::new(".") {
-                        name.into_owned()
+                if wildcard_match(pattern, &name) {
+                    let full_path = if parent == Path::new(".") && !expanded.starts_with("./") {
+                        name
                     } else {
-                        parent.join(name.as_ref())
-                            .to_string_lossy()
-                            .into_owned()
+                        parent.join(name).to_string_lossy().to_string()
                     };
-
                     matches.push(full_path);
                 }
             }
-        }
-        Err(error) => {
-            eprintln!("wildcard expansion: {error}");
         }
     }
 
@@ -172,23 +262,497 @@ fn expand_argument(argument: &str) -> Vec<String> {
     }
 }
 
-fn run_external(command: &str, arguments: &[&str]) {
-    let expanded_arguments: Vec<String> = arguments
-        .iter()
-        .flat_map(|argument| expand_argument(argument))
-        .collect();
+fn parse_redirections(tokens: Vec<Token>) -> Result<ParsedCommand, String> {
+    let mut args = Vec::new();
+    let mut stdout = None;
+    let mut stderr = None;
+    let mut append_stdout = false;
+    let mut append_stderr = false;
 
-    match Command::new(command)
-        .args(&expanded_arguments)
-        .status()
-    {
-        Ok(status) => {
-            if !status.success() {
-                eprintln!("Command exited with status: {status}");
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = &tokens[i];
+        if !t.quoted && (t.value == ">" || t.value == "1>" || t.value == ">>" || t.value == "1>>" || t.value == "2>" || t.value == "2>>") {
+            if i + 1 >= tokens.len() {
+                return Err("Syntax error near unexpected token 'newline'".to_string());
             }
-        }
-        Err(error) => {
-            eprintln!("{command}: {error}");
+            let filename_token = &tokens[i + 1];
+
+            if !filename_token.quoted
+                && matches!(
+                    filename_token.value.as_str(),
+                    ">" | "1>" | ">>" | "1>>" | "2>" | "2>>"
+                )
+            {
+                return Err("Syntax error near unexpected token".to_string());
+            }
+
+            let filename = if filename_token.quoted {
+                filename_token.value.clone()
+            } else {
+                expand_dot(&expand_tilde(&filename_token.value))
+            };
+
+            match t.value.as_str() {
+                ">" | "1>" => {
+                    stdout = Some(filename);
+                    append_stdout = false;
+                }
+                ">>" | "1>>" => {
+                    stdout = Some(filename);
+                    append_stdout = true;
+                }
+                "2>" => {
+                    stderr = Some(filename);
+                    append_stderr = false;
+                }
+                "2>>" => {
+                    stderr = Some(filename);
+                    append_stderr = true;
+                }
+                _ => {}
+            }
+            i += 2;
+        } else {
+            if t.quoted {
+                args.push(t.value.clone());
+            } else {
+                let expanded = expand_wildcards(&t.value);
+                args.extend(expanded);
+            }
+            i += 1;
         }
     }
+
+    Ok(ParsedCommand {
+        args,
+        stdout,
+        stderr,
+        append_stdout,
+        append_stderr,
+    })
+}
+
+fn execute_builtin(
+    cmd: &ParsedCommand,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<(), String> {
+    let builtin_name = &cmd.args[0];
+    let args = &cmd.args[1..];
+
+    match builtin_name.as_str() {
+        "cd" => {
+            if args.len() > 1 {
+                writeln!(stderr, "cd: too many arguments").map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            let target = if args.is_empty() {
+                env::var("HOME").unwrap_or_else(|_| "/".to_string())
+            } else {
+                args[0].clone()
+            };
+            if let Err(e) = env::set_current_dir(Path::new(&target)) {
+                writeln!(stderr, "cd: {}: {}", target, e).map_err(|err| err.to_string())?;
+            }
+        }
+        "ls" => {
+            let dirs = if args.is_empty() { vec![".".to_string()] } else { args.to_vec() };
+            for (idx, dir) in dirs.iter().enumerate() {
+                if dirs.len() > 1 {
+                    writeln!(stdout, "{}:", dir).map_err(|err| err.to_string())?;
+                }
+                match fs::read_dir(dir) {
+                    Ok(entries) => {
+                        let mut entries_vec: Vec<String> = entries
+                            .flatten()
+                            .filter_map(|e| e.file_name().into_string().ok())
+                            .filter(|name| !name.starts_with('.'))
+                            .collect();
+                        entries_vec.sort();
+                        for name in entries_vec {
+                            write!(stdout, "{}  ", name).map_err(|err| err.to_string())?;
+                        }
+                        writeln!(stdout).map_err(|err| err.to_string())?;
+                    }
+                    Err(e) => {
+                        writeln!(stderr, "ls: {}: {}", dir, e).map_err(|err| err.to_string())?;
+                    }
+                }
+                if idx + 1 < dirs.len() {
+                    writeln!(stdout).map_err(|err| err.to_string())?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn execute_external(cmd: &ParsedCommand) {
+    let mut process = Command::new(&cmd.args[0]);
+    process.args(&cmd.args[1..]);
+
+    let open_redir = |path: &str, append: bool| {
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .append(append)
+            .truncate(!append)
+            .open(path)
+    };
+
+    let same_file = matches!(
+        (&cmd.stdout, &cmd.stderr),
+        (Some(s), Some(e)) if s == e
+    );
+
+    if same_file {
+        let append = cmd.append_stdout || cmd.append_stderr;
+        if let Some(ref path) = cmd.stdout {
+            match open_redir(path, append) {
+                Ok(file) => {
+                    if let Ok(file2) = file.try_clone() {
+                        process.stdout(Stdio::from(file));
+                        process.stderr(Stdio::from(file2));
+                    } else {
+                        eprintln!("Failed to clone redirect file: {}", path);
+                        return;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Failed to open redirect file: {}", e);
+                    return;
+                }
+            }
+        }
+    } else {
+        if let Some(ref path) = cmd.stdout {
+            match open_redir(path, cmd.append_stdout) {
+                Ok(file) => { process.stdout(Stdio::from(file)); }
+                Err(e) => {
+                    eprintln!("Failed to open stdout redirect file: {}", e);
+                    return;
+                }
+            }
+        }
+        if let Some(ref path) = cmd.stderr {
+            match open_redir(path, cmd.append_stderr) {
+                Ok(file) => { process.stderr(Stdio::from(file)); }
+                Err(e) => {
+                    eprintln!("Failed to open stderr redirect file: {}", e);
+                    return;
+                }
+            }
+        }
+    }
+
+    match process.status() {
+        Ok(_) => {}
+        Err(e) => eprintln!("{}: {}", cmd.args[0], e),
+    }
+}
+
+struct ShellHelper {
+    completer: FilenameCompleter,
+}
+
+impl ShellHelper {
+    fn new() -> Self {
+        Self {
+            completer: FilenameCompleter::new(),
+        }
+    }
+}
+
+impl Highlighter for ShellHelper {
+    fn highlight<'l>(&self, line: &'l str, _pos: usize) -> std::borrow::Cow<'l, str> {
+        let trimmed_start = line.trim_start();
+        if trimmed_start.is_empty() {
+            return std::borrow::Cow::Borrowed(line);
+        }
+
+        let leading_ws_len = line.len() - trimmed_start.len();
+        let first_word_end = trimmed_start
+            .find(|c: char| c.is_whitespace() || c == '>')
+            .unwrap_or(trimmed_start.len());
+
+        let command = &trimmed_start[..first_word_end];
+        let rest = &trimmed_start[first_word_end..];
+
+        let colored_command = match command {
+            "cd" | "ls" | "exit" => format!("\x1b[1;36m{}\x1b[0m", command),
+            _ => format!("\x1b[1;32m{}\x1b[0m", command),
+        };
+
+        let mut highlighted = String::new();
+        highlighted.push_str(&line[..leading_ws_len]);
+        highlighted.push_str(&colored_command);
+        highlighted.push_str(rest);
+
+        std::borrow::Cow::Owned(highlighted)
+    }
+
+    fn highlight_char(&self, _line: &str, _pos: usize, _forced: bool) -> bool {
+        true
+    }
+}
+
+impl Completer for ShellHelper {
+    type Candidate = Pair;
+
+    fn complete(
+        &self,
+        line: &str,
+        pos: usize,
+        ctx: &rustyline::Context<'_>,
+    ) -> rustyline::Result<(usize, Vec<Self::Candidate>)> {
+        let line_to_pos = &line[..pos];
+        let word_start = line_to_pos
+            .rfind(|c: char| c.is_whitespace() || c == '>')
+            .map(|idx| idx + 1)
+            .unwrap_or(0);
+        let current_word = &line_to_pos[word_start..];
+
+        let mut candidates = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        let is_command_pos = line_to_pos[..word_start].trim().is_empty();
+
+        if is_command_pos {
+            let builtins = vec!["cd", "ls", "exit"];
+            for b in builtins {
+                if b.starts_with(current_word) && seen.insert(b.to_string()) {
+                    candidates.push(Pair {
+                        display: b.to_string(),
+                        replacement: b.to_string(),
+                    });
+                }
+            }
+
+            if let Ok(path_var) = env::var("PATH") {
+                for path_dir in path_var.split(':') {
+                    if let Ok(entries) = fs::read_dir(path_dir) {
+                        for entry in entries.flatten() {
+                            if let Ok(name) = entry.file_name().into_string() {
+                                if name.starts_with(current_word) && seen.insert(name.clone()) {
+                                    if let Ok(meta) = entry.metadata() {
+                                        #[cfg(unix)]
+                                        {
+                                            use std::os::unix::fs::MetadataExt;
+                                            if meta.is_file() && (meta.mode() & 0o111 != 0) {
+                                                candidates.push(Pair {
+                                                    display: name.clone(),
+                                                    replacement: name,
+                                                });
+                                            }
+                                        }
+                                        #[cfg(not(unix))]
+                                        {
+                                            if meta.is_file() {
+                                                candidates.push(Pair {
+                                                    display: name.clone(),
+                                                    replacement: name,
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let file_comp = self.completer.complete(line, pos, ctx)?;
+        for pair in file_comp.1 {
+            if current_word.is_empty()
+                || pair.replacement.starts_with(current_word)
+                || pair.display.starts_with(current_word)
+            {
+                if seen.insert(pair.replacement.clone()) {
+                    candidates.push(pair);
+                }
+            }
+        }
+
+        Ok((word_start, candidates))
+    }
+}
+
+impl Hinter for ShellHelper {
+    type Hint = String;
+
+    fn hint(
+        &self,
+        _line: &str,
+        _pos: usize,
+        _ctx: &rustyline::Context<'_>,
+    ) -> Option<String> {
+        None
+    }
+}
+
+impl Validator for ShellHelper {}
+impl Helper for ShellHelper {}
+
+fn main() -> std::process::ExitCode {
+    let helper = ShellHelper::new();
+    let mut rl = Editor::new().expect("Failed to initialize Rustyline");
+    rl.set_helper(Some(helper));
+
+    let history_path = env::var("HOME")
+        .map(|home| PathBuf::from(home).join(".shell_history"))
+        .unwrap_or_else(|_| PathBuf::from(".shell_history"));
+
+    let _ = rl.load_history(&history_path);
+
+    println!("Rust Shell (ITS8020) Ready. Type 'exit' to quit.");
+
+    let mut exit_code = 0;
+
+    loop {
+        let cwd = env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "?".to_string());
+
+        let prompt = format!("\x1b[1;34m{}\x1b[0m > ", cwd);
+
+        match rl.readline(&prompt) {
+            Ok(line) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+
+                let _ = rl.add_history_entry(trimmed);
+
+                let action = match tokenize(trimmed) {
+                    Ok(tokens) => {
+                        if tokens.is_empty() {
+                            ShellAction::Continue
+                        } else {
+                            match parse_redirections(tokens) {
+                                Ok(cmd) => {
+                                    if cmd.args.is_empty() {
+                                        if let Some(ref path) = cmd.stdout {
+                                            if let Err(e) = OpenOptions::new()
+                                                .write(true)
+                                                .create(true)
+                                                .append(cmd.append_stdout)
+                                                .truncate(!cmd.append_stdout)
+                                                .open(path)
+                                            {
+                                                eprintln!("Failed to open stdout redirect: {}", e);
+                                            }
+                                        }
+                                        if let Some(ref path) = cmd.stderr {
+                                            if let Err(e) = OpenOptions::new()
+                                                .write(true)
+                                                .create(true)
+                                                .append(cmd.append_stderr)
+                                                .truncate(!cmd.append_stderr)
+                                                .open(path)
+                                            {
+                                                eprintln!("Failed to open stderr redirect: {}", e);
+                                            }
+                                        }
+                                        ShellAction::Continue
+                                    } else if cmd.args[0] == "exit" {
+                                        if cmd.args.len() > 2 {
+                                            eprintln!("exit: too many arguments");
+                                            ShellAction::Continue
+                                        } else if cmd.args.len() == 2 {
+                                            match cmd.args[1].parse::<i32>() {
+                                                Ok(code) => ShellAction::Exit(code),
+                                                Err(_) => {
+                                                    eprintln!("exit: numeric argument required");
+                                                    ShellAction::Exit(255)
+                                                }
+                                            }
+                                        } else {
+                                            ShellAction::Exit(0)
+                                        }
+                                    } else if cmd.args[0] == "cd" || cmd.args[0] == "ls" {
+                                        let stdout_result = match &cmd.stdout {
+                                            Some(path) => OpenOptions::new()
+                                                .write(true)
+                                                .create(true)
+                                                .append(cmd.append_stdout)
+                                                .truncate(!cmd.append_stdout)
+                                                .open(path)
+                                                .map(|f| Box::new(f) as Box<dyn Write>),
+                                            None => Ok(Box::new(io::stdout()) as Box<dyn Write>),
+                                        };
+
+                                        let stderr_result = match &cmd.stderr {
+                                            Some(path) => OpenOptions::new()
+                                                .write(true)
+                                                .create(true)
+                                                .append(cmd.append_stderr)
+                                                .truncate(!cmd.append_stderr)
+                                                .open(path)
+                                                .map(|f| Box::new(f) as Box<dyn Write>),
+                                            None => Ok(Box::new(io::stderr()) as Box<dyn Write>),
+                                        };
+
+                                        match (stdout_result, stderr_result) {
+                                            (Ok(mut stdout_writer), Ok(mut stderr_writer)) => {
+                                                if let Err(e) = execute_builtin(&cmd, &mut stdout_writer, &mut stderr_writer) {
+                                                    eprintln!("Builtin error: {}", e);
+                                                }
+                                                ShellAction::Continue
+                                            }
+                                            (Err(e), _) => {
+                                                eprintln!("Failed to open stdout redirect: {}", e);
+                                                ShellAction::Continue
+                                            }
+                                            (_, Err(e)) => {
+                                                eprintln!("Failed to open stderr redirect: {}", e);
+                                                ShellAction::Continue
+                                            }
+                                        }
+                                    } else {
+                                        execute_external(&cmd);
+                                        ShellAction::Continue
+                                    }
+                                }
+                                Err(e) => {
+                                    eprintln!("Error: {}", e);
+                                    ShellAction::Continue
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Parse error: {}", e);
+                        ShellAction::Continue
+                    }
+                };
+
+                if let ShellAction::Exit(code) = action {
+                    exit_code = code;
+                    break;
+                }
+            }
+            Err(ReadlineError::Interrupted) => {
+                println!("^C");
+                continue;
+            }
+            Err(ReadlineError::Eof) => {
+                println!("exit");
+                exit_code = 0;
+                break;
+            }
+            Err(err) => {
+                eprintln!("Error: {:?}", err);
+                exit_code = 1;
+                break;
+            }
+        }
+    }
+
+    let _ = rl.save_history(&history_path);
+    std::process::ExitCode::from(exit_code as u8)
 }
