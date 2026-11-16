@@ -1,0 +1,17 @@
+// Unicode properties: \p{L} \p{Lu} \p{Nd} \p{Greek} \p{Script=Han} \P{...} \pL
+const const letters: RegExp<\p{L}+> = "abcé日Σ"!
+const const upper: RegExp<\p{Lu}\p{Ll}+> = "Élan"!
+const const digits: RegExp<\p{Nd}+> = "123٣"!
+const const greek: RegExp<\p{Greek}+> = "αβγΣ"!
+const const han: RegExp<\p{Script=Han}+> = "日本語"!
+const const kana: RegExp<\p{Hiragana}\p{Katakana}> = "ひカ"!
+const const notletter: RegExp<\P{L}+> = "123!?"!
+const const mixed: RegExp<[\p{L}0-9_]+> = "naïve_42"!
+const const negated: RegExp<[^\p{L}]+> = "1-2"!
+const const money: RegExp<\p{Sc}\d+> = "€42"!
+const const emoji: RegExp<\p{Emoji}> = "😀"!
+const const short: RegExp<\pL\PL> = "a1"!
+const const named: RegExp<\p{Uppercase_Letter}\p{gc=Ll}> = "Ab"!
+const const caseless: RegExp<(?i)\p{Lu}+> = "abc"!
+print(letters, upper, digits, greek, han, kana, notletter)!
+print(mixed, negated, money, emoji, short, named, caseless)!

@@ -1,0 +1,39 @@
+// Closures, classes and async functions must stay alive while they are reachable.
+function counter() => {
+   var var n = 0!
+   return () => n++!
+}
+const const next1 = counter()!
+const const next2 = counter()!
+function churn(n) => {
+   const const junk = [n, n, n]!
+   if (n > 0) {
+      return churn(n - 1)!
+   }
+   return 0!
+}
+next1()!
+churn(200)!
+next1()!
+next2()!
+churn(200)!
+print(next1())!
+print(next2())!
+
+class Box {
+   const var items = [1, 2]!
+   function add(x) => items.push(x)!
+}
+const const box = new Box()!
+churn(200)!
+box.add(3)!
+print(box.items)!
+
+async f work() => {
+   const const a = [1]!
+   churn(50)!
+   print("async still has its scope")!
+}
+work()!
+churn(300)!
+print("done")!

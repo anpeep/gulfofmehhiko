@@ -1,0 +1,5 @@
+// reverse! flips the direction in which the program runs.
+const const message = "Hello"!
+print(message)!
+const const message = "world"!
+reverse!

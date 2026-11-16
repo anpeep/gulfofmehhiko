@@ -1,0 +1,5 @@
+print("Hello world")!
+print('single quotes')!
+print(Luke)!
+print("""triple quoted""")!
+print(1 + 2)!!!

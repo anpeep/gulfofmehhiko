@@ -1,0 +1,18 @@
+// Flags: (?i) case-insensitive, (?m) multi-line, (?s) dot matches a newline, (?x) extended.
+const const a: RegExp<(?i)hello> = "HeLLo"!
+const const b: RegExp<a(?i)bc> = "aBC"!
+const const c: RegExp<(?i:a)b> = "Ab"!
+const const d: RegExp<(?i)a(?-i)b> = "Ab"!
+const const e: RegExp<(?i)é(?i)σ> = "ÉΣ"!
+const const f: RegExp<(?i)(a)\1> = "aA"!
+const const g: RegExp<(?s)a.b> = "a\nb"!
+const const h: RegExp<(?m)a$\n^b> = "a\nb"!
+const const i: RegExp<(?x)
+      a b    # the letters
+      c      # and one more
+   > = "abc"!
+const const j: RegExp<(?ims)a.b> = "A\nB"!
+print(a, b, c, d, e, f)!
+print(g)!
+print(h)!
+print(i, j)!

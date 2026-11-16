@@ -1,0 +1,7 @@
+<div>Hello world!</div>
+<div class="greeting">Hello <b>there</b> it's me</div>
+<label for="name">Name</label>
+<input id="name" />
+Lu
+Luke
+plain

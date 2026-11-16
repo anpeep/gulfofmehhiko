@@ -1,0 +1,27 @@
+{
+  "name": "gulfofmexico-gom",
+  "displayName": "Gulf of Mexico",
+  "description": "Syntax highlighting for Gulf of Mexico (.gom) programs",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gulfofmexico",
+        "aliases": ["Gulf of Mexico", "gom"],
+        "extensions": [".gom"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gulfofmexico",
+        "scopeName": "source.gom",
+        "path": "./syntaxes/gom.tmLanguage.json"
+      }
+    ]
+  }
+}

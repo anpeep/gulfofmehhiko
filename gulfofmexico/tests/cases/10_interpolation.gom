@@ -1,0 +1,8 @@
+const const name = "Lu"!
+const const player = { name: "Luke", score: 7 }!
+print("Hello ${name}!")!
+print("Hello £{name}!")!
+print("Hello {name}€!")!
+print("{name} is not interpolated")!
+print("Player ${player$name} has ${player$score}")!
+print(player)!

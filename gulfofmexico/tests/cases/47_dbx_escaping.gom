@@ -1,0 +1,13 @@
+const const evil = "<script>alert('x')</script> & \"q\""!
+const const safe = <em>bold</em>!
+const const joined = "<i>" + "plain" + "</i>"!
+funct Item(label) => {
+   return <li title={label}>{label}</li>
+}
+print(<p>{evil}</p>)!
+print(<p title={evil}>x</p>)!
+print(<p>{safe} and {Item("a<b")}</p>)!
+print(<p>{joined}</p>)!
+print(<ul>{[Item("one"), Item("two & three")]}</ul>)!
+print(<p>{5 > 3} {1 + 1}</p>)!
+print(<p title={safe}>x</p>)!

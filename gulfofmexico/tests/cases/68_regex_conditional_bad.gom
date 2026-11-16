@@ -1,0 +1,2 @@
+const const x: RegExp<(\()?\d+(?(1)\))> = "(42"!
+print("not reached")!

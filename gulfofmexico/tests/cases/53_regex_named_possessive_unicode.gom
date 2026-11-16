@@ -1,0 +1,22 @@
+// Named groups (JavaScript and Python syntax), possessive quantifiers,
+// atomic groups, and Unicode.
+const const dated: RegExp<(?<y>\d{4})-\d\d-\k<y>> = "2024-05-2024"!
+const const twice: RegExp<(?P<w>\w+) (?P=w)> = "go go"!
+const const possessive: RegExp<a++b> = "aaab"!
+const const atomic: RegExp<(?>a+)b> = "aaab"!
+const const accents: RegExp<\u00e9+x> = "éééx"!
+const const kanji: RegExp<[\u65e5\u672c]+> = "日本日"!
+const const notaccent: RegExp<[^é]é> = "日é"!
+const const dot: RegExp<.> = "日"!
+const const emoji: RegExp<\u{1F600}!> = "😀!"!
+const const lookbehind: RegExp<é(?<=é)x> = "éx"!
+print(dated)!
+print(twice)!
+print(possessive)!
+print(atomic)!
+print(accents)!
+print(kanji)!
+print(notaccent)!
+print(dot)!
+print(emoji)!
+print(lookbehind)!

@@ -1,0 +1,9 @@
+build/
+build-debug/
+gulfofmexico
+gulfofmexico-debug
+*.o
+*.d
+node_modules/
+*.vsix
+docs/

@@ -1,0 +1,5 @@
+const const <b>name</b> = "Lu"!
+const const <i>name</i> = "Luke"!
+
+print(<b>name</b>)! // Lu
+print(<i>name</i>)! // Luke

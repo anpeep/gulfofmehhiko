@@ -1,0 +1,10 @@
+const var s = "日本語"!
+print(s.length)!
+print(s[-1], s[0], s[1])!
+print(s[2])!
+const var e = "a👍b"!
+print(e.length, e[0], e[1], e[2])!
+const var t = "héllo"!
+t.pop()!
+print(t, t.length)!
+print("日本語" < "日本誤")!

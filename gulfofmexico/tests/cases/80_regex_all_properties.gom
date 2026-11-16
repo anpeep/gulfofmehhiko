@@ -1,0 +1,17 @@
+// \p{...} knows every Unicode property: blocks, binary properties, scripts and more.
+const const script: RegExp<\p{Script=Greek}+> = "αβγ"!
+const const block: RegExp<\p{InBasicLatin}+> = "abc"!
+const const block2: RegExp<\p{Block=Greek_and_Coptic}> = "α"!
+const const notalpha: RegExp<\p{Alphabetic=No}> = "1"!
+const const wide: RegExp<\p{East_Asian_Width=Wide}> = "日"!
+const const hex: RegExp<\p{ASCII_Hex_Digit}+> = "09afAF"!
+const const ident: RegExp<\p{ID_Start}\p{ID_Continue}*> = "name_1"!
+const const decimal: RegExp<\p{Numeric_Type=Decimal}> = "٣"!
+const const rtl: RegExp<\p{Bidi_Class=R}> = "א"!
+const const extensions: RegExp<\p{Script_Extensions=Greek}> = "α"!
+const const emoji: RegExp<\p{Emoji=Yes}> = "😀"!
+const const notemoji: RegExp<\p{Emoji=No}> = "a"!
+const const decomposes: RegExp<\p{NFD_Quick_Check=No}> = "é"!
+const const math: RegExp<\p{Math}\p{Dash}\p{Sentence_Terminal}> = "+-."!
+print(script, block, block2, notalpha, wide, hex, ident)!
+print(decimal, rtl, extensions, emoji, notemoji, decomposes, math)!

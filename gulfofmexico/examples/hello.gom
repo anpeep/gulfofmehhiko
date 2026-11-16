@@ -1,0 +1,4 @@
+// The classic. Statements end with ! (or !!! for more priority).
+print("Hello world")!
+const const name = "Luke"!
+print("Hello ${name}!")!

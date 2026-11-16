@@ -1,0 +1,2 @@
+const const repeated: RegExp<(\w+) \1> = "hello world"!
+print("not reached")!

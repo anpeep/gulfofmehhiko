@@ -1,0 +1,30 @@
+const const half = 1/2!
+print(half)!
+f inverse(a) => 1/a!
+print(inverse(4))!
+fun subtract(a, b) => a - b!
+functi power(a, b) => a ^ b!
+fn divide(a, b) => a / b!
+print(subtract(5, 2))!
+print(power(2, 10))!
+print(divide(1, 0))!
+const const letter = 'A'!
+var const 👍 = True!
+var var 1️⃣ = 1!
+print(letter)!
+print(👍)!
+print(1️⃣)!
+print(Date.now() > 1000000)!
+const const name = '''Lu'''!
+const const name2 = """"LukeX""""!
+print(name)!
+print(name2)!
+3 = 3.14?
+print(3 / 0)!
+if (;false) {
+   print("Hello world")!
+}
+const var keys = {}!
+keys.a = true!
+print(keys)!
+print(keys.zzz = undefined)!

@@ -1,0 +1,6 @@
+Hello Lu!
+Hello Lu!
+Hello Lu!
+{name} is not interpolated
+Player Luke has 7
+{ name: "Luke", score: 7 }

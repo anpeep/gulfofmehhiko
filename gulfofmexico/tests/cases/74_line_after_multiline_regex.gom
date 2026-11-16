@@ -1,0 +1,5 @@
+const const x: RegExp<(?x)
+      a    # one
+      b    # two
+   > = "ab"!
+nope(1)!

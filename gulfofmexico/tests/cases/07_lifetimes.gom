@@ -1,0 +1,8 @@
+const const name<2> = "Luke"!
+print(name)!
+print(name)!
+print(name)!
+print(early)!
+print(early)!
+const const early<-1> = "I was here before"!
+print(early)!

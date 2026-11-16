@@ -1,0 +1,8 @@
+// ==== is true for the very same object, even through two variables.
+const var a = [1]!
+const var b = a!
+const var c = [1]!
+print(a ==== b, a ==== c, a ==== a)!
+const const p = 3.14!
+const const q = 3.14!
+print(p ==== q, p ==== 3.14, 3.14 ==== 3.14)!

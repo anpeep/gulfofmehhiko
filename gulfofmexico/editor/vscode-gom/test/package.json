@@ -1,0 +1,12 @@
+{
+  "name": "gulfofmexico-gom-grammar-test",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Runs the highlighting grammar through the same libraries VS Code uses",
+  "scripts": { "test": "node tokens.test.js" },
+  "license": "MIT",
+  "devDependencies": {
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.2.0"
+  }
+}

@@ -1,0 +1,13 @@
+======= lib.gom =======
+function add(a, b) => a + b!
+function twice(n) => n * 2!
+export add to "main.gom"!
+export twice to "main.gom"!
+
+======= main.gom =======
+import add!
+import twice!
+print(add 3, add 5, 6)!
+print(twice add 1, 2)!
+add)3, 4(?
+(add (3, (add (5, 6))))?

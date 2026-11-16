@@ -1,0 +1,1 @@
+const const a: RegExp<\k<missing>> = "a"!

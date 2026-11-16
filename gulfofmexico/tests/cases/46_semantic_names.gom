@@ -1,0 +1,12 @@
+const const sName = "Lu"!
+const const iAge = 29!
+const const bHappy = true!
+const const g_fScore = 4.5!
+print(sName, iAge, bHappy, g_fScore)!
+const const iBad = 29.5!
+const const sBad = 5!
+var var iCount = 1!
+iCount = "two"!
+const const sum = 5!
+const const iron = "metal"!
+print("done")!

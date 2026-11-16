@@ -1,0 +1,13 @@
+// Back-references (\1 .. \9) and lookbehind ((?<=...) (?<!...)).
+const const repeated: RegExp<(\w+) \1> = "hello hello"!
+const const quoted: RegExp<(["'])\w+\1> = "'quoted'"!
+const const abba: RegExp<(a)(b)\2\1> = "abba"!
+const const either: RegExp<(a|b)\1> = "bb"!
+const const behind: RegExp<a(?<=a)b> = "ab"!
+const const notx: RegExp<\w+(?<!x)> = "abc"!
+print(repeated)!
+print(quoted)!
+print(abba)!
+print(either)!
+print(behind)!
+print(notx)!

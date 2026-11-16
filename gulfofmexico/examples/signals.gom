@@ -1,0 +1,16 @@
+// Signals: one function that sets (with an argument) and gets (without).
+const var score = use(0)!
+score(9)!
+score()?
+print(score())!
+const var [getScore, setScore] = use(1)!
+setScore(5)!
+getScore()?
+getScore(7)!
+setScore()?
+const var [[[a, b], c], d] = use(0)!
+a(3)!
+d()?
+const var [x, y] = [10, 20]!
+print(x)!
+print(y)!
