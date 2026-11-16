@@ -349,7 +349,7 @@ fn execute_builtin(
                 writeln!(stderr, "Bruh, cd can't be everywhere at same time").map_err(|e| e.to_string())?;
                 return Ok(());
             }
-            let destination_dir = if args.is_empty() {=
+            let destination_dir = if args.is_empty() {
                 env::var("HOME").unwrap_or_else(|_| "/".to_string())  // no home?
             } else {
                 args[0].clone()
@@ -617,7 +617,7 @@ fn main() -> std::process::ExitCode {
 
     println!("Rust Shell (ITS8020) Ready. Type 'exit' to quit.");
 
-    let mut exit_code = 0;
+    let exit_code;
 
     loop {
         let cwd = env::current_dir()
