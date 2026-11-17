@@ -1,28 +1,27 @@
-use std::env;  // HOME and PATH
-use std::fs::{self, OpenOptions}; // dir content. how files opened
-use std::io::{self, Write}; // types functionality (write bytes or text). terminal, file, another object with write
-use std::path::{Path, PathBuf};  //inspect path components or operate,PathBuf - Similar to String, but specifically designed for filesystem paths,constructing the history file's path.
-use std::process::{Command, Stdio}; // functionality to start programs. Controls where a child process gets its input and sends its output.
-// rustiles - external crate for terminal input.
-use rustyline::completion::{Completer, FilenameCompleter, Pair};  // how completion works,suggest filenakes & directories, one compilation suggestion
-use rustyline::error::ReadlineError;  // input error type
-use rustyline::highlight::Highlighter;  // Built-in commands  cd, ls, and exit cyan, Other  green
-use rustyline::hint::Hinter;  // Helper interface.
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};  // PathBuf - history file's path.
+use std::process::{Command, Stdio}; // child process input and output.
+use rustyline::completion::{Completer, FilenameCompleter, Pair};
+use rustyline::error::ReadlineError;
+use rustyline::highlight::Highlighter;
+use rustyline::hint::Hinter;
 use rustyline::validate::Validator;  // is current input  complete
 use rustyline::{Editor, Helper};  // Reads terminal commands, manages command history. supports completion and highlighting through a helper.
 
-#[derive(Debug, Clone)]  // Token1 	Value	echp Quoted false
+#[derive(Debug, Clone)]
 struct Token {
     value: String,
     quoted: bool,  // 1 bool for entire token
 }
 
-#[derive(Debug)]  // echo hello > output.txt 2>> errors.txt. rgs: ["echo", "hello"], stdout: Some("output.txt"),stderr: Some("errors.txt"),append_stdout: false,append_stderr: true
+#[derive(Debug)]
 struct ParsedCommand {
-    args: Vec<String>,  // The first element is the command name. The remaining elements are its arguments. vec!["echo".to_string(),"hello".to_string(),"world".to_string()]
+    args: Vec<String>,
     stdout: Option<String>,  // output filename
     stderr: Option<String>,
-    append_stdout: bool,  // >> apppend or Zoverwrite
+    append_stdout: bool,  // >> apppend or > overwrite
     append_stderr: bool,  // same for error 2>> or 2>
 }
 
@@ -32,8 +31,8 @@ enum ShellAction {
     Exit(i32),
 }
 
-fn tokenize(line: &str) -> Result<Vec<Token>, String> { // &str = borrows input, don't consume. Separate parameters from return type.
-    let mut tokens = Vec::new();  // creates an empty vector
+fn tokenize(line: &str) -> Result<Vec<Token>, String> { // Separate parameters from return type.
+    let mut tokens = Vec::new();
     let mut current_value = String::new();
     let mut current_quoted = false;
     let mut token_has_content = false;  //  important for  ""
@@ -79,7 +78,7 @@ fn tokenize(line: &str) -> Result<Vec<Token>, String> { // &str = borrows input,
                         value: current_value,
                         quoted: current_quoted,
                     });
-                    current_value = String::new();  // Reset current token
+                    current_value = String::new();
                     current_quoted = false;
                     token_has_content = false;
                 }
@@ -121,7 +120,7 @@ fn tokenize(line: &str) -> Result<Vec<Token>, String> { // &str = borrows input,
                         chars.next();
                         if let Some(&next_next) = chars.peek() {
                             if next_next == '>' {
-                                op.push('>');  // either 1> or 2>
+                                op.push('>');
                                 chars.next();
                             }
                         }
@@ -163,7 +162,7 @@ fn tokenize(line: &str) -> Result<Vec<Token>, String> { // &str = borrows input,
 }
 
 fn expand_tilde(token: &str) -> String {
-    if token == "~" || token.starts_with("~/") {  // ~ means home director
+    if token == "~" || token.starts_with("~/") {
         if let Ok(home) = env::var("HOME") {
             return token.replacen('~', &home, 1);  // (to replace, with what, max replacements)
         }
@@ -172,7 +171,7 @@ fn expand_tilde(token: &str) -> String {
 }
 
 fn expand_dot(token: &str) -> String {
-    if token == "." {  // path from home to your file directory
+    if token == "." {
         return env::current_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| ".".to_string());  // fallback
@@ -188,33 +187,33 @@ fn expand_dot(token: &str) -> String {
 fn wildcard_match(pattern: &str, text: &str) -> bool {
     let p_chars: Vec<char> = pattern.chars().collect();
     let t_chars: Vec<char> = text.chars().collect();
-    let mut p_idx = 0;  // characters by index.
-    let mut t_idx = 0;  // curent position
-    let mut star_idx = None;  // position of the most recently encountered *.
-    let mut match_idx = 0;  // position in  filename that  remembered * is currently matching.
+    let mut char_indx = 0;
+    let mut curnt_indx = 0;
+    let mut last_tarn_indx = None; 
+    let mut pos_last_tarn_file_indx = 0;
 
-    while t_idx < t_chars.len() {
-        if p_idx < p_chars.len() && (p_chars[p_idx] == '?' || p_chars[p_idx] == t_chars[t_idx]) {
-            p_idx += 1;
-            t_idx += 1;
-        } else if p_idx < p_chars.len() && p_chars[p_idx] == '*' {
-            star_idx = Some(p_idx);
-            match_idx = t_idx;
-            p_idx += 1;
-        } else if let Some(s_idx) = star_idx {
-            p_idx = s_idx + 1;
-            match_idx += 1;
-            t_idx = match_idx;
+    while curnt_indx < t_chars.len() {
+        if char_indx < p_chars.len() && (p_chars[char_indx] == '?' || p_chars[char_indx] == t_chars[curnt_indx]) {
+            char_indx += 1;
+            curnt_indx += 1;
+        } else if char_indx < p_chars.len() && p_chars[char_indx] == '*' {
+            last_tarn_indx = Some(char_indx);
+            pos_last_tarn_file_indx = curnt_indx;
+            char_indx += 1;
+        } else if let Some(s_idx) = last_tarn_indx {
+            char_indx = s_idx + 1;
+            pos_last_tarn_file_indx += 1;
+            curnt_indx = pos_last_tarn_file_indx;
         } else {
             return false;
         }
     }
 
-    while p_idx < p_chars.len() && p_chars[p_idx] == '*' {  // does remaining pattern consists only of stars.
-        p_idx += 1;
+    while char_indx < p_chars.len() && p_chars[char_indx] == '*' {  // does remaining pattern consists only *.
+        char_indx += 1;
     }
 
-    p_idx == p_chars.len()
+    char_indx == p_chars.len()
 }
 
 fn expand_wildcards(token: &str) -> Vec<String> {
@@ -224,9 +223,9 @@ fn expand_wildcards(token: &str) -> Vec<String> {
         return vec![expanded];
     }
 
-    let path = Path::new(&expanded);  // a borrowed Path representation of the expanded string
+    let path = Path::new(&expanded);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let pattern = path.file_name().and_then(|s| s.to_str()).unwrap_or("*");  // OsStr into  UTF-8 
+    let pattern = path.file_name().and_then(|s| s.to_str()).unwrap_or("*");  // OsStr into UTF-8 
 
     let search_dir = if parent.as_os_str().is_empty() {
         Path::new(".")
@@ -238,7 +237,7 @@ fn expand_wildcards(token: &str) -> Vec<String> {
     if let Ok(entries) = fs::read_dir(search_dir) {
         for entry in entries.flatten() {  // no error entries go forward
             if let Ok(name) = entry.file_name().into_string() {
-                if name.starts_with('.') && !pattern.starts_with('.') {  // for hirdden paths ls .*
+                if name.starts_with('.') && !pattern.starts_with('.') {  // for hidden paths ls .*
                     continue;
                 }
 
@@ -288,7 +287,7 @@ fn parse_redirections(tokens: Vec<Token>) -> Result<ParsedCommand, String> {  //
                 return Err("Bruh recursive redirect".to_string());
             }
 
-            let filename = if filename_token.quoted {  //  "~/output.txt" home directory or text 
+            let filename = if filename_token.quoted {  //  "~/a.txt" home directory or text 
                 filename_token.value.clone()
             } else {
                 expand_dot(&expand_tilde(&filename_token.value))
@@ -416,10 +415,10 @@ fn execute_external(cmd: &ParsedCommand) {
                 Ok(file) => {
                     if let Ok(file2) = file.try_clone() {
                         process.stdout(Stdio::from(file));
-                        process.stderr(Stdio::from(file2));  // same fil
+                        process.stderr(Stdio::from(file2));  // same file
                     } else {
                         eprintln!("Failed to clone redirect file: {}", path);
-                        return;  // get out of rxtrnal
+                        return;  // get out of external
                     }
                 }
                 Err(e) => {
@@ -455,12 +454,12 @@ fn execute_external(cmd: &ParsedCommand) {
     }
 }
 
-struct ShellHelper {  // shell to rustyline
+struct ShellHelper { 
     completer: FilenameCompleter,
 }
 
 impl ShellHelper {
-    fn new() -> Self {  // self=ShellHelper
+    fn new() -> Self 
         Self {
             completer: FilenameCompleter::new(),
         }
@@ -474,7 +473,7 @@ impl Highlighter for ShellHelper {
             return std::borrow::Cow::Borrowed(line); // no new str created
         }
 
-        let leading_ws_len = line.len() - trimmed_start.len();  // preserve og whitespaces
+        let leading_ws_len = line.len() - trimmed_start.len();  // preserve o.g. whitespaces
         let first_word_end = trimmed_start
             .find(|c: char| c.is_whitespace() || c == '>')
             .unwrap_or(trimmed_start.len());
@@ -495,7 +494,7 @@ impl Highlighter for ShellHelper {
         std::borrow::Cow::Owned(highlighted)
     }
 
-    fn highlight_char(&self, _line: &str, _pos: usize, _forced: bool) -> bool {  // _forced=highlighting requested.
+    fn highlight_char(&self, _line: &str, _pos: usize, _forced: bool) -> bool {  // _forced=highlighting requested
 
         true
     }
@@ -508,7 +507,7 @@ impl Completer for ShellHelper {
         &self,
         line: &str,
         pos: usize,
-        ctx: &rustyline::Context<'_>, // context=editing session.'_ =lifetime.
+        ctx: &rustyline::Context<'_>, // context=editing session.'_ =lifetime
 
     ) -> rustyline::Result<(usize, Vec<Self::Candidate>)> {
         let to_cursor = &line[..pos];
@@ -624,7 +623,7 @@ fn main() -> std::process::ExitCode {
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| "?".to_string());
 
-        let prompt = format!("\x1b[1;34m{}\x1b[0m > ", cwd);  //  bold blue current dir and >
+        let prompt = format!("\x1b[1;34m{}\x1b[0m > ", cwd);  // bold blue current dir and >
         match rl.readline(&prompt) {  //  prompt first
             Ok(line) => {
                 let trimmed = line.trim();
@@ -720,6 +719,7 @@ fn main() -> std::process::ExitCode {
                                             }
                                         }
                                     } else {
+                                        println!("COMMAND ARGUMENTS: {:?}", cmd.args);
                                         execute_external(&cmd);
                                         ShellAction::Continue
                                     }
