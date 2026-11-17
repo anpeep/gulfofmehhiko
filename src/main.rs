@@ -261,76 +261,68 @@ fn expand_wildcards(token: &str) -> Vec<String> {
     }
 }
 
-fn parse_redirections(tokens: Vec<Token>) -> Result<ParsedCommand, String> {  // redirection operators and filenames  not passed as arguments.
+fn parse_redirections(tokens: Vec<Token>) -> Result<ParsedCommand, String> {
+    let mut result = ParsedCommand {
+        args: Vec::new(),
+        stdout: None,
+        stderr: None,
+        append_stdout: false,
+        append_stderr: false,
+    };
 
-    let mut args = Vec::new();
-    let mut stdout = None;
-    let mut stderr = None;
-    let mut append_stdout = false;
-    let mut append_stderr = false;
+    let mut iter = tokens.into_iter();
 
-    let mut i = 0;  // no for-loop, operator and filename together
-    while i < tokens.len() {
-        let t = &tokens[i];
-        if !t.quoted && (t.value == ">" || t.value == "1>" || t.value == ">>" || t.value == "1>>" || t.value == "2>" || t.value == "2>>") {  // print "<", not not redirect 
-            if i + 1 >= tokens.len() {
-                return Err("Bruh where do i redirect?!".to_string());
-            }
-            let filename_token = &tokens[i + 1];
+    while let Some(token) = iter.next() {
+        if !token.quoted
+            && matches!(
+                token.value.as_str(),
+                ">" | "1>" | ">>" | "1>>" | "2>" | "2>>"
+            )
+        {
+            let target = iter.next().ok_or("Missing redirection target")?;
 
-            if !filename_token.quoted
+            if !target.quoted
                 && matches!(
-                    filename_token.value.as_str(),
+                    target.value.as_str(),
                     ">" | "1>" | ">>" | "1>>" | "2>" | "2>>"
                 )
             {
-                return Err("Bruh recursive redirect".to_string());
+                return Err("Missing redirection target".to_string());
             }
 
-            let filename = if filename_token.quoted {  //  "~/a.txt" home directory or text 
-                filename_token.value.clone()
+            let filename = if target.quoted {
+                target.value
             } else {
-                expand_dot(&expand_tilde(&filename_token.value))
+                expand_dot(&expand_tilde(&target.value))
             };
 
-            match t.value.as_str() {
+            match token.value.as_str() {
                 ">" | "1>" => {
-                    stdout = Some(filename);
-                    append_stdout = false;
+                    result.stdout = Some(filename);
+                    result.append_stdout = false;
                 }
                 ">>" | "1>>" => {
-                    stdout = Some(filename);
-                    append_stdout = true;
+                    result.stdout = Some(filename);
+                    result.append_stdout = true;
                 }
                 "2>" => {
-                    stderr = Some(filename);
-                    append_stderr = false;
+                    result.stderr = Some(filename);
+                    result.append_stderr = false;
                 }
                 "2>>" => {
-                    stderr = Some(filename);
-                    append_stderr = true;
+                    result.stderr = Some(filename);
+                    result.append_stderr = true;
                 }
-                _ => {}  // wildcard
+                _ => unreachable!(),
             }
-            i += 2;  // move on don't linger
-        } else {  // ordinary arguments
-            if t.quoted {  // wildcard "*.rs" not expanded
-                args.push(t.value.clone());
-            } else {
-                let expanded = expand_wildcards(&t.value);
-                args.extend(expanded);  // no push, maybe many in other collection
-            }
-            i += 1;
+        } else if token.quoted {
+            result.args.push(token.value);
+        } else {
+            result.args.extend(expand_wildcards(&token.value));
         }
     }
 
-    Ok(ParsedCommand {
-        args,
-        stdout,
-        stderr,
-        append_stdout,
-        append_stderr,
-    })
+    Ok(result)
 }
 
 fn execute_builtin(
@@ -459,7 +451,7 @@ struct ShellHelper {
 }
 
 impl ShellHelper {
-    fn new() -> Self 
+    fn new() -> Self {
         Self {
             completer: FilenameCompleter::new(),
         }
@@ -719,7 +711,6 @@ fn main() -> std::process::ExitCode {
                                             }
                                         }
                                     } else {
-                                        println!("COMMAND ARGUMENTS: {:?}", cmd.args);
                                         execute_external(&cmd);
                                         ShellAction::Continue
                                     }
