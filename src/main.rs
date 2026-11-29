@@ -970,6 +970,37 @@ fn run_chain(links: Vec<ChainLink>, aliases: &mut HashMap<String, String>) -> Sh
     ShellAction::Continue
 }
 
+
+/// Non-interactive entry point used by integration tests and scripts:
+/// `rust-shell -c "pwd && ls"`.
+///
+/// It calls the same tokenizer, parser, builtins, expansion and execution
+/// functions as the interactive REPL.
+fn run_command_string(command: &str) -> i32 {
+    let mut aliases: HashMap<String, String> = HashMap::new();
+
+    let tokens = match tokenize(command) {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            eprintln!("Parse error: {}", error);
+            return 2;
+        }
+    };
+
+    let links = match split_chain(tokens) {
+        Ok(links) => links,
+        Err(error) => {
+            eprintln!("Error: {}", error);
+            return 2;
+        }
+    };
+
+    match run_chain(links, &mut aliases) {
+        ShellAction::Continue => 0,
+        ShellAction::Exit(code) => code,
+    }
+}
+
 struct ShellHelper {
     completer: FilenameCompleter,
 }
@@ -1112,7 +1143,212 @@ impl Hinter for ShellHelper {
 impl Validator for ShellHelper {}
 impl Helper for ShellHelper {}
 
+
+/// Run the black-box integration suite from this same source file.
+///
+/// Usage:
+///   cargo build
+///   ./target/debug/rust-shell --test
+///   SHELL_BIN=/path/to/other-shell ./target/debug/rust-shell --test
+///
+/// The test runner only uses the Rust standard library. Every test starts a
+/// separate process, so it tests the compiled executable rather than calling
+/// shell implementation functions directly.
+fn run_integration_tests() -> i32 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TestEnv {
+        root: PathBuf,
+        work: PathBuf,
+        home: PathBuf,
+        binary: PathBuf,
+    }
+
+    impl TestEnv {
+        fn new(binary: PathBuf, index: usize) -> io::Result<Self> {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let root = env::temp_dir().join(format!(
+                "rust-shell-test-{}-{}-{}",
+                std::process::id(), index, nonce
+            ));
+            let work = root.join("work");
+            let home = root.join("home");
+            fs::create_dir_all(&work)?;
+            fs::create_dir_all(&home)?;
+            Ok(Self { root, work, home, binary })
+        }
+
+        fn run(&self, command: &str) -> io::Result<std::process::Output> {
+            Command::new(&self.binary)
+                .arg("-c")
+                .arg(command)
+                .current_dir(&self.work)
+                .env("HOME", &self.home)
+                .output()
+        }
+
+        fn cleanup(&self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    let binary = env::var_os("SHELL_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_exe().unwrap_or_else(|_| PathBuf::from("./rust-shell")));
+
+    if !binary.is_file() {
+        eprintln!("Test binary does not exist: {}", binary.display());
+        eprintln!("Build first, or set SHELL_BIN=/path/to/compiled-shell");
+        return 2;
+    }
+
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+
+    for index in 1..=10 {
+        let env = match TestEnv::new(binary.clone(), index) {
+            Ok(env) => env,
+            Err(error) => {
+                eprintln!("Could not create test directory: {}", error);
+                return 2;
+            }
+        };
+
+        let result: Result<(), String> = (|| {
+            let check = |command: &str| -> Result<std::process::Output, String> {
+                env.run(command).map_err(|e| format!("failed to start shell: {}", e))
+            };
+            let output_text = |output: &std::process::Output| {
+                String::from_utf8_lossy(&output.stdout).to_string()
+            };
+
+            match index {
+                1 => {
+                    let out = check("pwd")?;
+                    if !out.status.success() || output_text(&out).trim() != env.work.to_string_lossy() {
+                        return Err(format!("pwd output/status incorrect: {:?}, {}", out.status, output_text(&out)));
+                    }
+                }
+                2 => {
+                    fs::create_dir(env.work.join("child")).map_err(|e| e.to_string())?;
+                    let out = check("cd child && pwd")?;
+                    if !out.status.success() || output_text(&out).trim() != env.work.join("child").to_string_lossy() {
+                        return Err(format!("cd/chaining failed: {}", output_text(&out)));
+                    }
+                }
+                3 => {
+                    let out = check("cd && pwd")?;
+                    if !out.status.success() || output_text(&out).trim() != env.home.to_string_lossy() {
+                        return Err(format!("cd to HOME failed: {}", output_text(&out)));
+                    }
+                }
+                4 => {
+                    fs::write(env.work.join("zeta.txt"), "z").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join("alpha.txt"), "a").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join(".hidden"), "h").map_err(|e| e.to_string())?;
+                    let out = check("ls")?;
+                    let stdout = output_text(&out);
+                    let names: Vec<&str> = stdout.split_whitespace().collect();
+                    if !out.status.success() || names != ["alpha.txt", "zeta.txt"] || stdout.contains(".hidden") {
+                        return Err(format!("ls output incorrect: {}", stdout));
+                    }
+                }
+                5 => {
+                    fs::write(env.work.join("one.txt"), "1").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join("two.txt"), "2").map_err(|e| e.to_string())?;
+                    let out = check("alias ll='ls'; ll")?;
+                    let stdout = output_text(&out);
+                    let names: Vec<&str> = stdout.split_whitespace().collect();
+                    if !out.status.success() || names != ["one.txt", "two.txt"] {
+                        return Err(format!("alias expansion failed: {}", stdout));
+                    }
+                }
+                6 => {
+                    let out = check("alias short='pwd'; alias")?;
+                    let stdout = output_text(&out);
+                    if !out.status.success() || !stdout.contains("alias short='pwd'") {
+                        return Err(format!("alias listing failed: {}", stdout));
+                    }
+                }
+                7 => {
+                    let out = check("printf 'hello world\\n' | tr 'a-z' 'A-Z'")?;
+                    if !out.status.success() || output_text(&out) != "HELLO WORLD\n" {
+                        return Err(format!("external pipeline failed: {}", output_text(&out)));
+                    }
+                }
+                8 => {
+                    fs::write(env.work.join("a"), "").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join("b"), "").map_err(|e| e.to_string())?;
+                    let out = check("ls | wc -l")?;
+                    let count = output_text(&out).trim().parse::<usize>().unwrap_or(0);
+                    if !out.status.success() || count != 2 {
+                        return Err(format!("builtin-to-external pipeline failed: {}", output_text(&out)));
+                    }
+                }
+                9 => {
+                    fs::write(env.work.join("first.log"), "").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join("second.log"), "").map_err(|e| e.to_string())?;
+                    fs::write(env.work.join("ignored.txt"), "").map_err(|e| e.to_string())?;
+                    let out = check("printf '%s\\n' *.log")?;
+                    let stdout = output_text(&out);
+                    let lines: Vec<&str> = stdout.lines().collect();
+                    if !out.status.success() || lines != ["first.log", "second.log"] {
+                        return Err(format!("wildcard expansion failed: {}", stdout));
+                    }
+                }
+                10 => {
+                    fs::write(env.home.join("marker.txt"), "home").map_err(|e| e.to_string())?;
+                    let expansion = check("printf '%s\\n' ~/marker.txt")?;
+                    let expected = env.home.join("marker.txt").to_string_lossy().to_string();
+                    if !expansion.status.success() || output_text(&expansion).trim() != expected {
+                        return Err(format!("tilde expansion failed: {}", output_text(&expansion)));
+                    }
+                    let chain = check("printf A; printf B && printf C; false && printf X || printf D")?;
+                    if !chain.status.success() || output_text(&chain) != "ABCD" {
+                        return Err(format!("command chaining failed: {}", output_text(&chain)));
+                    }
+                }
+                _ => unreachable!(),
+            }
+            Ok(())
+        })();
+
+        env.cleanup();
+        match result {
+            Ok(()) => {
+                passed += 1;
+                println!("[PASS] integration test {}", index);
+            }
+            Err(error) => {
+                failed += 1;
+                println!("[FAIL] integration test {}: {}", index, error);
+            }
+        }
+    }
+
+    println!("\nIntegration tests: {} passed, {} failed", passed, failed);
+    if failed == 0 { 0 } else { 1 }
+}
+
 fn main() -> std::process::ExitCode {
+    // `-c` provides a prompt-free mode for scripts and black-box tests.
+    let mut cli_args = env::args().skip(1);
+    if let Some(flag) = cli_args.next() {
+        if flag == "--test" {
+            return std::process::ExitCode::from(run_integration_tests() as u8);
+        }
+        if flag == "-c" {
+            let Some(command) = cli_args.next() else {
+                eprintln!("usage: {} -c COMMAND", env::args().next().unwrap_or_else(|| "rust-shell".into()));
+                return std::process::ExitCode::from(2);
+            };
+            return std::process::ExitCode::from(run_command_string(&command) as u8);
+        }
+    }
+
     let helper = ShellHelper::new();
     let mut rl = Editor::new().expect("Failed to initialize Rustyline");
     rl.set_helper(Some(helper));
