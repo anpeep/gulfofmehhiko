@@ -11,18 +11,45 @@ use rustyline::highlight::Highlighter;
 use rustyline::hint::Hinter;
 use rustyline::validate::Validator;
 use rustyline::{Editor, Helper};
+use pest::Parser;
+use pest_derive::Parser;
+
+// Keep the grammar in main.rs: no separate .pest file is required.
+#[derive(Parser)]
+#[grammar_inline = r#"
+WHITESPACE = _{ " " | "\t" | "\r" | "\n" }
+line = { SOI ~ (operator | word)* ~ EOI }
+operator = { "1>>" | "2>>" | "1>" | "2>" | ">>" | ">" | "&&" | "||" | "|" | ";" }
+word = ${ (double_quoted | single_quoted | escaped | bare)+ }
+double_quoted = { "\"" ~ ("\\" ~ ANY | !"\"" ~ ANY)* ~ "\"" }
+single_quoted = { "'" ~ (!"'" ~ ANY)* ~ "'" }
+escaped = { "\\" ~ ANY }
+bare = { !(WHITESPACE | "\"" | "'" | "\\" | ">" | "|" | ";" | "&") ~ ANY }
+"#]
+struct ShellParser;
+
+// A private-use marker protects dollar signs that appeared in single quotes
+// or were escaped. It is restored after variable expansion.
+const LITERAL_DOLLAR: char = '\u{E000}';
 
 #[derive(Debug, Clone)]
 struct Token {
     value: String,
     quoted: bool,
+    expand_vars: bool,
 }
 
 #[derive(Debug, Clone)]
 struct ParsedCommand {
     args: Vec<String>,
+    // Metadata is kept alongside args until execution, because variables
+    // must be expanded after earlier commands in a chain have run.
+    arg_expand: Vec<bool>,
+    arg_quoted: Vec<bool>,
     stdout: Option<String>,
     stderr: Option<String>,
+    stdout_expand: bool,
+    stderr_expand: bool,
     append_stdout: bool,
     append_stderr: bool,
 }
@@ -51,210 +78,135 @@ struct ChainLink {
 }
 
 fn tokenize(line: &str) -> Result<Vec<Token>, String> {
+    let parsed = ShellParser::parse(Rule::line, line)
+        .map_err(|error| format!("{}", error))?;
     let mut tokens = Vec::new();
-    let mut current_value = String::new();
-    let mut current_quoted = false;
-    let mut token_has_content = false;
 
-    let mut chars = line.chars().peekable();
-    let mut in_single = false;
-    let mut in_double = false;
-
-    while let Some(&c) = chars.peek() {
-        if c == '\\' && !in_single {
-            chars.next();
-            if let Some(&next_c) = chars.peek() {
-                current_value.push(next_c);
-                chars.next();
-                token_has_content = true;
-                current_quoted = true;
-            } else {
-                return Err("Bruh ending is missing smth".to_string());
-            }
-            continue;
-        }
-
-        if c == '\'' && !in_double {
-            in_single = !in_single;
-            chars.next();
-            current_quoted = true;
-            token_has_content = true;
-            continue;
-        }
-
-        if c == '"' && !in_single {
-            in_double = !in_double;
-            chars.next();
-            current_quoted = true;
-            token_has_content = true;
-            continue;
-        }
-
-        if !in_single && !in_double {
-            if c.is_whitespace() {
-                if token_has_content || !current_value.is_empty() {
-                    tokens.push(Token {
-                        value: current_value,
-                        quoted: current_quoted,
-                    });
-                    current_value = String::new();
-                    current_quoted = false;
-                    token_has_content = false;
-                }
-                chars.next();
-                continue;
-            }
-
-            if c == '>' {
-                if token_has_content || !current_value.is_empty() {
-                    tokens.push(Token {
-                        value: current_value,
-                        quoted: current_quoted,
-                    });
-                    current_value = String::new();
-                    current_quoted = false;
-                    token_has_content = false;
-                }
-                let mut op = String::from(">");
-                chars.next();
-                if let Some(&next_c) = chars.peek() {
-                    if next_c == '>' {
-                        op.push('>');
-                        chars.next();
-                    }
-                }
-                tokens.push(Token {
-                    value: op,
-                    quoted: false,
-                });
-                continue;
-            }
-
-            // `;` always separates commands on its own -- no doubled form.
-            if c == ';' {
-                if token_has_content || !current_value.is_empty() {
-                    tokens.push(Token {
-                        value: current_value,
-                        quoted: current_quoted,
-                    });
-                    current_value = String::new();
-                    current_quoted = false;
-                    token_has_content = false;
-                }
-                tokens.push(Token {
-                    value: ";".to_string(),
-                    quoted: false,
-                });
-                chars.next();
-                continue;
-            }
-
-            // `|` on its own is a pipe; doubled (`||`) is "run on failure".
-            if c == '|' {
-                if token_has_content || !current_value.is_empty() {
-                    tokens.push(Token {
-                        value: current_value,
-                        quoted: current_quoted,
-                    });
-                    current_value = String::new();
-                    current_quoted = false;
-                    token_has_content = false;
-                }
-                let mut op = String::from("|");
-                chars.next();
-                if let Some(&next_c) = chars.peek() {
-                    if next_c == '|' {
-                        op.push('|');
-                        chars.next();
-                    }
-                }
-                tokens.push(Token {
-                    value: op,
-                    quoted: false,
-                });
-                continue;
-            }
-
-            // A lone `&` isn't implemented yet (that's background jobs,
-            // a later deadline) -- only the doubled `&&` form is special.
-            // Same "tentatively consume, fall back to literal" trick the
-            // `1`/`2` redirection check below already uses.
-            if c == '&' {
-                chars.next();
-                if let Some(&next_c) = chars.peek() {
-                    if next_c == '&' {
-                        if token_has_content || !current_value.is_empty() {
-                            tokens.push(Token {
-                                value: current_value,
-                                quoted: current_quoted,
-                            });
-                            current_value = String::new();
-                            current_quoted = false;
-                            token_has_content = false;
-                        }
-                        chars.next();
-                        tokens.push(Token {
-                            value: "&&".to_string(),
-                            quoted: false,
-                        });
-                        continue;
-                    }
-                }
-                current_value.push('&');
-                token_has_content = true;
-                continue;
-            }
-
-            if (c == '1' || c == '2') && !token_has_content && current_value.is_empty() {
-                let digit = c;
-                chars.next();
-                if let Some(&next_c) = chars.peek() {
-                    if next_c == '>' {
-                        let mut op = String::new();
-                        op.push(digit);
-                        op.push('>');
-                        chars.next();
-                        if let Some(&next_next) = chars.peek() {
-                            if next_next == '>' {
-                                op.push('>');
-                                chars.next();
+    for pair in parsed {
+        if pair.as_rule() != Rule::line { continue; }
+        for item in pair.into_inner() {
+            match item.as_rule() {
+                Rule::operator => tokens.push(Token {
+                    value: item.as_str().to_string(), quoted: false, expand_vars: false,
+                }),
+                Rule::word => {
+                    let mut value = String::new();
+                    let mut quoted = false;
+                    let mut expand_vars = false;
+                    for part in item.into_inner() {
+                        match part.as_rule() {
+                            Rule::bare => {
+                                value.push_str(part.as_str());
+                                expand_vars = true;
                             }
+                            Rule::single_quoted => {
+                                let raw = part.as_str();
+                                let inner = &raw[1..raw.len()-1];
+                                value.extend(inner.chars().map(|c| if c == '$' { LITERAL_DOLLAR } else { c }));
+                                quoted = true;
+                            }
+                            Rule::double_quoted => {
+                                let raw = part.as_str();
+                                value.push_str(&unescape_double_quoted(&raw[1..raw.len()-1]));
+                                quoted = true;
+                                expand_vars = true;
+                            }
+                            Rule::escaped => {
+                                let mut chars = part.as_str().chars();
+                                let _slash = chars.next();
+                                if let Some(c) = chars.next() {
+                                    value.push(if c == '$' { LITERAL_DOLLAR } else { c });
+                                }
+                                quoted = true;
+                            }
+                            _ => {}
                         }
-                        tokens.push(Token {
-                            value: op,
-                            quoted: false,
-                        });
-                        continue;
-                    } else {
-                        current_value.push(digit);
-                        token_has_content = true;
-                        continue;
                     }
-                } else {
-                    current_value.push(digit);
-                    token_has_content = true;
-                    continue;
+                    tokens.push(Token { value, quoted, expand_vars });
                 }
+                _ => {}
             }
         }
-
-        current_value.push(c);
-        chars.next();
-        token_has_content = true;
     }
-
-    if in_single || in_double {
-        return Err("Bruh ending is missing smth".to_string());
-    }
-
-    if token_has_content || !current_value.is_empty() {
-        tokens.push(Token {
-            value: current_value,
-            quoted: current_quoted,
-        });
-    }
-
     Ok(tokens)
+}
+
+fn unescape_double_quoted(input: &str) -> String {
+    let mut out = String::new();
+    let mut chars = input.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('$') => out.push(LITERAL_DOLLAR),
+                Some(other) => { out.push('\\'); out.push(other); }
+                None => out.push('\\'),
+            }
+        } else { out.push(c); }
+    }
+    out
+}
+
+fn expand_variables(input: &str, variables: &HashMap<String, String>) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == LITERAL_DOLLAR {
+            out.push('$');
+            i += 1;
+            continue;
+        }
+        if chars[i] != '$' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= chars.len() { out.push('$'); break; }
+        let name;
+        if chars[i] == '{' {
+            i += 1;
+            let start = i;
+            while i < chars.len() && chars[i] != '}' { i += 1; }
+            if i == chars.len() {
+                out.push_str("${");
+                out.extend(chars[start..].iter());
+                break;
+            }
+            name = chars[start..i].iter().collect::<String>();
+            i += 1;
+        } else if chars[i].is_ascii_alphabetic() || chars[i] == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') { i += 1; }
+            name = chars[start..i].iter().collect::<String>();
+        } else if chars[i].is_ascii_digit() {
+            // Positional parameters are not implemented; preserve $ followed by digit.
+            out.push('$');
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        } else {
+            out.push('$');
+            continue;
+        }
+        if let Some(value) = variables.get(&name) {
+            out.push_str(value);
+        } else if let Ok(value) = env::var(&name) {
+            out.push_str(&value);
+        }
+    }
+    out
+}
+
+fn parse_assignment(arg: &str) -> Option<(&str, &str)> {
+    let (name, value) = arg.split_once('=')?;
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_') { return None; }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') { return None; }
+    Some((name, value))
 }
 
 fn expand_tilde(token: &str) -> String {
@@ -361,65 +313,31 @@ fn expand_wildcards(token: &str) -> Vec<String> {
 
 fn parse_redirections(tokens: Vec<Token>) -> Result<ParsedCommand, String> {
     let mut result = ParsedCommand {
-        args: Vec::new(),
-        stdout: None,
-        stderr: None,
-        append_stdout: false,
-        append_stderr: false,
+        args: Vec::new(), arg_expand: Vec::new(), arg_quoted: Vec::new(),
+        stdout: None, stderr: None, stdout_expand: false, stderr_expand: false,
+        append_stdout: false, append_stderr: false,
     };
-
     let mut iter = tokens.into_iter();
-
     while let Some(token) = iter.next() {
-        if !token.quoted
-            && matches!(
-                token.value.as_str(),
-                ">" | "1>" | ">>" | "1>>" | "2>" | "2>>"
-            )
-        {
+        if !token.quoted && matches!(token.value.as_str(), ">" | "1>" | ">>" | "1>>" | "2>" | "2>>") {
             let target = iter.next().ok_or("Missing redirection target")?;
-
-            if !target.quoted
-                && matches!(
-                    target.value.as_str(),
-                    ">" | "1>" | ">>" | "1>>" | "2>" | "2>>"
-                )
-            {
+            if !target.quoted && matches!(target.value.as_str(), ">" | "1>" | ">>" | "1>>" | "2>" | "2>>" | "|" | ";" | "&&" | "||") {
                 return Err("Missing redirection target".to_string());
             }
-
-            let filename = if target.quoted {
-                target.value
-            } else {
-                expand_dot(&expand_tilde(&target.value))
-            };
-
+            let filename = target.value;
             match token.value.as_str() {
-                ">" | "1>" => {
-                    result.stdout = Some(filename);
-                    result.append_stdout = false;
-                }
-                ">>" | "1>>" => {
-                    result.stdout = Some(filename);
-                    result.append_stdout = true;
-                }
-                "2>" => {
-                    result.stderr = Some(filename);
-                    result.append_stderr = false;
-                }
-                "2>>" => {
-                    result.stderr = Some(filename);
-                    result.append_stderr = true;
-                }
+                ">" | "1>" => { result.stdout = Some(filename); result.stdout_expand = target.expand_vars; result.append_stdout = false; }
+                ">>" | "1>>" => { result.stdout = Some(filename); result.stdout_expand = target.expand_vars; result.append_stdout = true; }
+                "2>" => { result.stderr = Some(filename); result.stderr_expand = target.expand_vars; result.append_stderr = false; }
+                "2>>" => { result.stderr = Some(filename); result.stderr_expand = target.expand_vars; result.append_stderr = true; }
                 _ => unreachable!(),
             }
-        } else if token.quoted {
-            result.args.push(token.value);
         } else {
-            result.args.extend(expand_wildcards(&token.value));
+            result.args.push(token.value);
+            result.arg_expand.push(token.expand_vars);
+            result.arg_quoted.push(token.quoted);
         }
     }
-
     Ok(result)
 }
 
@@ -525,13 +443,17 @@ fn expand_alias(
         let alias_tokens = tokenize(expansion_text)?;
         let mut expanded = parse_redirections(alias_tokens)?;
 
-        expanded.args.extend(current.args.into_iter().skip(1));
+        expanded.args.extend(current.args.iter().skip(1).cloned());
+        expanded.arg_expand.extend(current.arg_expand.iter().skip(1).copied());
+        expanded.arg_quoted.extend(current.arg_quoted.iter().skip(1).copied());
         if current.stdout.is_some() {
-            expanded.stdout = current.stdout;
+            expanded.stdout = current.stdout.clone();
+            expanded.stdout_expand = current.stdout_expand;
             expanded.append_stdout = current.append_stdout;
         }
         if current.stderr.is_some() {
-            expanded.stderr = current.stderr;
+            expanded.stderr = current.stderr.clone();
+            expanded.stderr_expand = current.stderr_expand;
             expanded.append_stderr = current.append_stderr;
         }
 
@@ -901,6 +823,7 @@ fn exit_action(cmd: &ParsedCommand) -> ShellAction {
 fn run_pipeline(
     pipeline: Vec<ParsedCommand>,
     aliases: &mut HashMap<String, String>,
+    variables: &mut HashMap<String, String>,
 ) -> (ShellAction, bool) {
     let single_stage = pipeline.len() == 1;
     let last_index = pipeline.len().saturating_sub(1);
@@ -908,13 +831,59 @@ fn run_pipeline(
     let mut last_ok = true;
 
     for (idx, cmd) in pipeline.into_iter().enumerate() {
-        let cmd = match expand_alias(cmd, aliases) {
+        let mut cmd = match expand_alias(cmd, aliases) {
             Ok(cmd) => cmd,
             Err(e) => {
                 eprintln!("Error: {}", e);
                 return (ShellAction::Continue, false);
             }
         };
+
+        // Expand each argument at execution time so assignments earlier in
+        // the same command chain are visible (e.g. X=ok; echo $X).
+        for index in 0..cmd.args.len() {
+            if cmd.arg_expand.get(index).copied().unwrap_or(false) {
+                cmd.args[index] = expand_variables(&cmd.args[index], variables);
+            } else {
+                cmd.args[index] = cmd.args[index].replace(LITERAL_DOLLAR, "$" );
+            }
+        }
+
+        // Assignment-only commands update the shell-local variable table.
+        if !cmd.args.is_empty() && cmd.args.iter().all(|arg| parse_assignment(arg).is_some()) {
+            for arg in &cmd.args {
+                if let Some((name, value)) = parse_assignment(arg) {
+                    // The argument was already expanded according to its quote
+                    // metadata above. Do not expand it a second time: that would
+                    // incorrectly expand dollars protected by single quotes.
+                    variables.insert(name.to_string(), value.to_string());
+                }
+            }
+            last_ok = true;
+            input = Some(Vec::new());
+            continue;
+        }
+
+        // Variable expansion precedes tilde and wildcard expansion.
+        if let Some(path) = &mut cmd.stdout {
+            if cmd.stdout_expand { *path = expand_variables(path, variables); }
+            else { *path = path.replace(LITERAL_DOLLAR, "$" ); }
+            *path = expand_dot(&expand_tilde(path));
+        }
+        if let Some(path) = &mut cmd.stderr {
+            if cmd.stderr_expand { *path = expand_variables(path, variables); }
+            else { *path = path.replace(LITERAL_DOLLAR, "$" ); }
+            *path = expand_dot(&expand_tilde(path));
+        }
+        let mut expanded_args = Vec::new();
+        for (index, arg) in cmd.args.iter().enumerate() {
+            if !cmd.arg_quoted.get(index).copied().unwrap_or(false) {
+                expanded_args.extend(expand_wildcards(arg));
+            } else {
+                expanded_args.push(arg.clone());
+            }
+        }
+        cmd.args = expanded_args;
 
         if cmd.args.is_empty() {
             apply_bare_redirection(&cmd);
@@ -945,7 +914,11 @@ fn run_pipeline(
 
 /// Runs every link in order, honoring `;`/`&&`/`||` between them, and
 /// returns the action the REPL loop should take afterward.
-fn run_chain(links: Vec<ChainLink>, aliases: &mut HashMap<String, String>) -> ShellAction {
+fn run_chain(
+    links: Vec<ChainLink>,
+    aliases: &mut HashMap<String, String>,
+    variables: &mut HashMap<String, String>,
+) -> ShellAction {
     let mut last_ok = true;
 
     for link in links {
@@ -959,7 +932,7 @@ fn run_chain(links: Vec<ChainLink>, aliases: &mut HashMap<String, String>) -> Sh
             continue;
         }
 
-        let (action, ok) = run_pipeline(link.pipeline, aliases);
+        let (action, ok) = run_pipeline(link.pipeline, aliases, variables);
         last_ok = ok;
 
         if action != ShellAction::Continue {
@@ -978,6 +951,7 @@ fn run_chain(links: Vec<ChainLink>, aliases: &mut HashMap<String, String>) -> Sh
 /// functions as the interactive REPL.
 fn run_command_string(command: &str) -> i32 {
     let mut aliases: HashMap<String, String> = HashMap::new();
+    let mut variables: HashMap<String, String> = HashMap::new();
 
     let tokens = match tokenize(command) {
         Ok(tokens) => tokens,
@@ -995,7 +969,7 @@ fn run_command_string(command: &str) -> i32 {
         }
     };
 
-    match run_chain(links, &mut aliases) {
+    match run_chain(links, &mut aliases, &mut variables) {
         ShellAction::Continue => 0,
         ShellAction::Exit(code) => code,
     }
@@ -1208,7 +1182,7 @@ fn run_integration_tests() -> i32 {
     let mut passed = 0usize;
     let mut failed = 0usize;
 
-    for index in 1..=10 {
+    for index in 1..=14 {
         let env = match TestEnv::new(binary.clone(), index) {
             Ok(env) => env,
             Err(error) => {
@@ -1311,6 +1285,30 @@ fn run_integration_tests() -> i32 {
                         return Err(format!("command chaining failed: {}", output_text(&chain)));
                     }
                 }
+                11 => {
+                    let out = check("NAME=world; printf 'hello %s\\n' $NAME")?;
+                    if output_text(&out) != "hello world\n" {
+                        return Err(format!("unquoted variable expansion failed: {}", output_text(&out)));
+                    }
+                }
+                12 => {
+                    let out = check("NAME=hello; OTHER=$NAME; printf '%s\\n' ${OTHER}")?;
+                    if output_text(&out) != "hello\n" {
+                        return Err(format!("chained variable assignment failed: {}", output_text(&out)));
+                    }
+                }
+                13 => {
+                    let out = check("NAME=world; printf '%s\\n' '$NAME'")?;
+                    if output_text(&out) != "$NAME\n" {
+                        return Err(format!("single-quoted variable should remain literal: {}", output_text(&out)));
+                    }
+                }
+                14 => {
+                    let out = check("NAME=world; printf '%s\\n' \"$NAME\"")?;
+                    if output_text(&out) != "world\n" {
+                        return Err(format!("double-quoted variable expansion failed: {}", output_text(&out)));
+                    }
+                }
                 _ => unreachable!(),
             }
             Ok(())
@@ -1362,6 +1360,7 @@ fn main() -> std::process::ExitCode {
     println!("Rust Shell (ITS8020) Ready. Type 'exit' to quit.");
 
     let mut aliases: HashMap<String, String> = HashMap::new();
+    let mut variables: HashMap<String, String> = HashMap::new();
     let exit_code;
 
     loop {
@@ -1385,7 +1384,7 @@ fn main() -> std::process::ExitCode {
                             ShellAction::Continue
                         } else {
                             match split_chain(tokens) {
-                                Ok(links) => run_chain(links, &mut aliases),
+                                Ok(links) => run_chain(links, &mut aliases, &mut variables),
                                 Err(e) => {
                                     eprintln!("Error: {}", e);
                                     ShellAction::Continue
