@@ -1169,15 +1169,24 @@ fn run_integration_tests() -> i32 {
         }
     }
 
-    let binary = env::var_os("SHELL_BIN")
+    let requested_binary = env::var_os("SHELL_BIN")
         .map(PathBuf::from)
-        .unwrap_or_else(|| env::current_exe().unwrap_or_else(|_| PathBuf::from("./rust-shell")));
+        .unwrap_or_else(|| {
+            env::current_exe().unwrap_or_else(|_| PathBuf::from("./rust-shell"))
+        });
 
-    if !binary.is_file() {
-        eprintln!("Test binary does not exist: {}", binary.display());
-        eprintln!("Build first, or set SHELL_BIN=/path/to/compiled-shell");
-        return 2;
-    }
+    // Canonicalize before creating per-test working directories. This also
+    // makes relative SHELL_BIN paths work when child processes change cwd.
+    let binary = match fs::canonicalize(&requested_binary) {
+        Ok(path) if path.is_file() => path,
+        _ => {
+            eprintln!("Test binary does not exist: {}", requested_binary.display());
+            eprintln!("Build first, or set SHELL_BIN=/path/to/compiled-shell");
+            return 2;
+        }
+    };
+
+    println!("Testing compiled shell binary: {}", binary.display());
 
     let mut passed = 0usize;
     let mut failed = 0usize;
