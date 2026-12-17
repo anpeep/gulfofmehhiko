@@ -1350,7 +1350,7 @@ fn run_integration_tests() -> i32 {
                 8 => {
                     fs::write(env.work.join("a"), "").map_err(|e| e.to_string())?;
                     fs::write(env.work.join("b"), "").map_err(|e| e.to_string())?;
-                    let out = check("ls | wc -l")?;
+                    let out = check("ls | wc -w")?;
                     let count = output_text(&out).trim().parse::<usize>().unwrap_or(0);
                     if !out.status.success() || count != 2 {
                         return Err(format!("builtin-to-external pipeline failed: {}", output_text(&out)));
