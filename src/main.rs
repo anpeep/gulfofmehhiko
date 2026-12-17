@@ -14,12 +14,11 @@ use rustyline::{Editor, Helper};
 use pest::Parser;
 use pest_derive::Parser;
 
-// Keep the grammar in main.rs: no separate .pest file is required.
 #[derive(Parser)]
 #[grammar_inline = r#"
 WHITESPACE = _{ " " | "\t" | "\r" | "\n" }
 line = { SOI ~ (operator | word)* ~ EOI }
-operator = { "1>>" | "2>>" | "1>" | "2>" | ">>" | ">" | "&&" | "||" | "|" | ";" }
+operator = { "1>>" | "2>>" | "1>" | "2>" | ">>" | ">" | "&&" | "||" | "|" | ";" | "&" }
 word = ${ (double_quoted | single_quoted | escaped | bare)+ }
 double_quoted = { "\"" ~ ("\\" ~ ANY | !"\"" ~ ANY)* ~ "\"" }
 single_quoted = { "'" ~ (!"'" ~ ANY)* ~ "'" }
@@ -28,8 +27,6 @@ bare = { !(WHITESPACE | "\"" | "'" | "\\" | ">" | "|" | ";" | "&") ~ ANY }
 "#]
 struct ShellParser;
 
-// A private-use marker protects dollar signs that appeared in single quotes
-// or were escaped. It is restored after variable expansion.
 const LITERAL_DOLLAR: char = '\u{E000}';
 
 #[derive(Debug, Clone)]
@@ -75,6 +72,7 @@ enum Connector {
 struct ChainLink {
     pipeline: Vec<ParsedCommand>,
     connector: Connector,
+    background: bool,
 }
 
 fn tokenize(line: &str) -> Result<Vec<Token>, String> {
@@ -351,6 +349,7 @@ fn split_chain(tokens: Vec<Token>) -> Result<Vec<ChainLink>, String> {
     let mut stage_tokens: Vec<Token> = Vec::new();
     let mut pipeline: Vec<ParsedCommand> = Vec::new();
     let mut connector = Connector::Always;
+    let mut background = false;
     let mut awaiting_command = false; // true right after an unresolved `&&`/`||`
 
     for token in tokens {
@@ -363,7 +362,7 @@ fn split_chain(tokens: Vec<Token>) -> Result<Vec<ChainLink>, String> {
             continue;
         }
 
-        if !token.quoted && matches!(token.value.as_str(), ";" | "&&" | "||") {
+        if !token.quoted && matches!(token.value.as_str(), ";" | "&&" | "||" | "&") {
             if stage_tokens.is_empty() && pipeline.is_empty() {
                 if token.value == ";" {
                     // stray leading/duplicate `;` -- harmless, ignore it
@@ -381,12 +380,16 @@ fn split_chain(tokens: Vec<Token>) -> Result<Vec<ChainLink>, String> {
             links.push(ChainLink {
                 pipeline: std::mem::take(&mut pipeline),
                 connector,
+                background: token.value == "&",
             });
 
+            // `&` applies only to the command immediately before it.
+            background = false;
             connector = match token.value.as_str() {
                 ";" => Connector::Always,
                 "&&" => Connector::And,
                 "||" => Connector::Or,
+                "&" => Connector::Always,
                 _ => unreachable!(),
             };
             awaiting_command = connector != Connector::Always;
@@ -414,6 +417,7 @@ fn split_chain(tokens: Vec<Token>) -> Result<Vec<ChainLink>, String> {
         links.push(ChainLink {
             pipeline,
             connector,
+            background,
         });
     }
 
@@ -912,6 +916,80 @@ fn run_pipeline(
     (ShellAction::Continue, last_ok)
 }
 
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Starts a background link without waiting for it. Background pipelines are
+/// launched as a child shell so the same parser and pipeline executor handle
+/// their stages; standalone external commands are spawned directly.
+fn spawn_background(
+    pipeline: Vec<ParsedCommand>,
+    aliases: &HashMap<String, String>,
+    variables: &HashMap<String, String>,
+) -> bool {
+    if pipeline.is_empty() { return true; }
+    let mut expanded = Vec::new();
+    for mut cmd in pipeline {
+        let Ok(alias_cmd) = expand_alias(cmd, aliases) else { return false; };
+        cmd = alias_cmd;
+        for i in 0..cmd.args.len() {
+            if cmd.arg_expand.get(i).copied().unwrap_or(false) {
+                cmd.args[i] = expand_variables(&cmd.args[i], variables);
+            } else {
+                cmd.args[i] = cmd.args[i].replace(LITERAL_DOLLAR, "$" );
+            }
+        }
+        let mut args = Vec::new();
+        for (i, arg) in cmd.args.iter().enumerate() {
+            if !cmd.arg_quoted.get(i).copied().unwrap_or(false) {
+                args.extend(expand_wildcards(arg));
+            } else { args.push(arg.clone()); }
+        }
+        cmd.args = args;
+        if let Some(path) = &mut cmd.stdout {
+            if cmd.stdout_expand { *path = expand_variables(path, variables); }
+            *path = expand_dot(&expand_tilde(path));
+        }
+        if let Some(path) = &mut cmd.stderr {
+            if cmd.stderr_expand { *path = expand_variables(path, variables); }
+            *path = expand_dot(&expand_tilde(path));
+        }
+        expanded.push(cmd);
+    }
+
+    if expanded.len() == 1 && !expanded[0].args.is_empty() && !is_builtin(&expanded[0].args[0]) {
+        let cmd = &expanded[0];
+        let mut process = Command::new(&cmd.args[0]);
+        process.args(&cmd.args[1..]).stdin(Stdio::null());
+        let open = |path: &str, append: bool| OpenOptions::new().write(true).create(true)
+            .append(append).truncate(!append).open(path);
+        if let Some(path) = &cmd.stdout {
+            match open(path, cmd.append_stdout) { Ok(f) => { process.stdout(Stdio::from(f)); }, Err(e) => { eprintln!("background stdout redirect: {e}"); return false; } }
+        }
+        if let Some(path) = &cmd.stderr {
+            match open(path, cmd.append_stderr) { Ok(f) => { process.stderr(Stdio::from(f)); }, Err(e) => { eprintln!("background stderr redirect: {e}"); return false; } }
+        }
+        return match process.spawn() { Ok(_child) => true, Err(e) => { eprintln!("{}: {e}", cmd.args[0]); false } };
+    }
+
+    // Reconstruct a quoted command for the child shell. This also supports
+    // background builtins and pipelines while keeping the parent responsive.
+    let mut script_parts = Vec::new();
+    for cmd in &expanded {
+        let mut words = cmd.args.iter().map(|s| shell_quote(s)).collect::<Vec<_>>();
+        if let Some(path) = &cmd.stdout { words.push(format!("{} {}", if cmd.append_stdout { ">>" } else { ">" }, shell_quote(path))); }
+        if let Some(path) = &cmd.stderr { words.push(format!("{} {}", if cmd.append_stderr { "2>>" } else { "2>" }, shell_quote(path))); }
+        script_parts.push(words.join(" "));
+    }
+    let script = script_parts.join(" | ");
+    match env::current_exe().ok().map(|exe| Command::new(exe).arg("-c").arg(script).spawn()) {
+        Some(Ok(_child)) => true,
+        Some(Err(e)) => { eprintln!("background process: {e}"); false },
+        None => false,
+    }
+}
+
 /// Runs every link in order, honoring `;`/`&&`/`||` between them, and
 /// returns the action the REPL loop should take afterward.
 fn run_chain(
@@ -932,6 +1010,10 @@ fn run_chain(
             continue;
         }
 
+        if link.background {
+            last_ok = spawn_background(link.pipeline, aliases, variables);
+            continue;
+        }
         let (action, ok) = run_pipeline(link.pipeline, aliases, variables);
         last_ok = ok;
 
@@ -1191,7 +1273,7 @@ fn run_integration_tests() -> i32 {
     let mut passed = 0usize;
     let mut failed = 0usize;
 
-    for index in 1..=14 {
+    for index in 1..=15 {
         let env = match TestEnv::new(binary.clone(), index) {
             Ok(env) => env,
             Err(error) => {
@@ -1316,6 +1398,22 @@ fn run_integration_tests() -> i32 {
                     let out = check("NAME=world; printf '%s\\n' \"$NAME\"")?;
                     if output_text(&out) != "world\n" {
                         return Err(format!("double-quoted variable expansion failed: {}", output_text(&out)));
+                    }
+                }
+                15 => {
+                    let started = std::time::Instant::now();
+                    let out = check("sh -c 'sleep 0.2; printf done' > background.out 2> background.err &")?;
+                    if !out.status.success() || started.elapsed() > std::time::Duration::from_millis(150) {
+                        return Err(format!("background command blocked the shell: {:?}", started.elapsed()));
+                    }
+                    let result = env.work.join("background.out");
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                    loop {
+                        if fs::read_to_string(&result).map(|s| s == "done").unwrap_or(false) { break; }
+                        if std::time::Instant::now() >= deadline {
+                            return Err("background child did not finish and write its output".into());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                 }
                 _ => unreachable!(),

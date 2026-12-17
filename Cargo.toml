@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 rustyline = "14.0"
+pest = "2.8"
+pest_derive = "2.8"
