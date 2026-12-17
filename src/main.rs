@@ -14,6 +14,7 @@ use rustyline::{Editor, Helper};
 use pest::Parser;
 use pest_derive::Parser;
 
+// Keep the grammar in main.rs: no separate .pest file is required.
 #[derive(Parser)]
 #[grammar_inline = r#"
 WHITESPACE = _{ " " | "\t" | "\r" | "\n" }
@@ -27,6 +28,8 @@ bare = { !(WHITESPACE | "\"" | "'" | "\\" | ">" | "|" | ";" | "&") ~ ANY }
 "#]
 struct ShellParser;
 
+// A private-use marker protects dollar signs that appeared in single quotes
+// or were escaped. It is restored after variable expansion.
 const LITERAL_DOLLAR: char = '\u{E000}';
 
 #[derive(Debug, Clone)]
